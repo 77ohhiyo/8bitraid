@@ -76,7 +76,7 @@ function startGame(st){
  allies=[makeHero(a1,420),makeHero(a2,540)];
  const bhp=(stage===2?4600:3600)*(1+(round-1)*0.35);
  boss={x:1450,y:stage===2?500:470,w:150,h:150,vx:0,vy:0,hp:bhp,maxhp:bhp,kind:stage===2?'bubblun':'pacman',
-  name:stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:500};
+  name:stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:500,mp:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0};
  projs=[];bombs=[];warns=[];parts=[];floats=[];slashes=[];fxs=[];beams=[];time=0;setState('play');
  document.getElementById('shop').innerHTML='';
 }
@@ -314,6 +314,7 @@ function updatePlayer(dt){
  let spd=h.kind==='sonic'?430:340;
  if(h.spinT>0&&h.spinT<900)spd=470;
  if(h.held==='star')spd=430;
+ if(boss&&boss.kind==='pacman'&&boss.ultT>0)spd*=1.45; // 大招跑酷段落:玩家加速逃跑
  if(h.slideT>0){h.slideT-=dt;h.vx=h.face*620;
   if(Math.floor(time*20)%2===0)addFx(['fx_sliding1','fx_sliding2','fx_sliding3'],h.x+17-h.face*24,h.y+44,52,52,0.18,{flip:h.face<0});}
  if(h.hookT>0)h.hookT-=dt;
@@ -356,7 +357,7 @@ function updateAI(h,dt){
   if(Math.abs(h.tx-h.x)>30&&move===0)move=Math.sign(h.tx-h.x);
   if(h.onGround&&boss.y+h.h<h.y&&Math.random()<0.02)h.vy=-980;
  }
- h.vx=move*320;if(move)h.face=move;
+ h.vx=move*(boss.kind==='pacman'&&boss.ultT>0?465:320);if(move)h.face=move;
  h.face=(boss.x>h.x)?1:-1;
  // 攻擊:用該角色普攻
  h.aimA=Math.atan2((boss.y+boss.h/2)-(h.y+20),(boss.x+boss.w/2)-(h.x+h.w/2));
@@ -389,15 +390,10 @@ function bubblunAttack(){
   for(const h of alive)warns.push({x:h.x-40,y:120,w:110,h:520,t:0.95,hit:false,thunder:true});
   projs.push({x:cx,y:cy-40,vx:(target.x-cx)*0.6,vy:-260,r:24,dmg:1,friendly:false,
    kind:'thunderbubble',img:'fx_thunderbubble',life:4,grav:520});
- }else if(roll<0.86){ // Attack4/Special:敵人泡泡召喚(追蹤小怪)
+ }else{ // Attack4/Special:敵人泡泡召喚(追蹤小怪)
   for(let i=0;i<(enraged?3:2);i++)
    projs.push({x:cx+(Math.random()-0.5)*240,y:cy-140,vx:(Math.random()-0.5)*120,vy:40,r:28,dmg:0.5,
     friendly:false,kind:'enemybubble',img:'fx_enemybubble',life:8,target:alive[i%alive.length]});
- }else{ // Ultimate:Puzzle Bobble 彩球雨
-  for(let i=0;i<10;i++)
-   projs.push({x:120+i*190+Math.random()*60,y:-40-Math.random()*160,vx:0,vy:330,r:24,dmg:0.5,
-    friendly:false,kind:'puzzleball',frames:['fx_puzzleball1','fx_puzzleball2','fx_puzzleball3','fx_puzzleball4','fx_puzzleball5'],life:4.5});
-  floats.push({x:cx,y:boss.y-30,txt:'PUZZLE BOBBLE!',t:1.2,c:'#ff9d5c'});
  }
 }
 function bossTarget(){
@@ -426,8 +422,62 @@ function bossAttack(){
   if(enraged)warns.push({x:target.x-160,y:120,w:120,h:520,t:0.9,hit:false});
  }
 }
+
+// Boss MP(原版):MaxMP 800,回復 0.25/tick(0.02s)=12.5/秒(NORMAL),正規化為 0-100% => 1.5625%/秒;一般招式不耗 MP,滿 MP 放 Ultimate 並清空
+function bossUltimate(){
+ boss.mp=0;boss.ultCount++;boss.ultT=boss.kind==='bubblun'?5.0:5.2;boss.ultPhase=0;
+ shake=Math.max(shake,14);
+ floats.push({x:boss.x+boss.w/2,y:boss.y-46,txt:'ULTIMATE!',t:1.6,c:'#ffe45e'});
+ if(boss.kind==='bubblun'){
+  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:'PUZZLE BOBBLE! 閃避落下的泡泡!',t:1.6,c:'#ff9d5c'});
+ }else{
+  boss.ultDir=boss.x<WORLD/2?1:-1;boss.face=boss.ultDir;
+  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:'巨大化追逐! 快跑!',t:1.6,c:'#ff9d5c'});
+ }
+}
+function updateBossUlt(dt){
+ // 回傳 true 表示大招進行中(暫停一般移動/招式,原版 UltimateState 期間 MP 不回復)
+ if(boss.ultT<=0)return false;
+ boss.ultT-=dt;
+ const alive=heroes().filter(h=>!h.dead);
+ if(boss.kind==='bubblun'){
+  // Puzzle Bobble 彩球雨(加強密度):分波落下
+  boss.ultPhase-=dt;
+  if(boss.ultPhase<=0){boss.ultPhase=0.5;
+   for(let i=0;i<8;i++)
+    projs.push({x:100+i*240+Math.random()*110,y:-40-Math.random()*160,vx:0,vy:330+Math.random()*70,r:24,dmg:0.5,
+     friendly:false,kind:'puzzleball',frames:['fx_puzzleball1','fx_puzzleball2','fx_puzzleball3','fx_puzzleball4','fx_puzzleball5'],life:4.5});
+  }
+  boss.y=boss.groundY+Math.sin(time*6)*18;
+ }else{
+  // PAC-MAN 巨大化橫衝直撞(原版 scale 7 衝過整個房間,碰撞即死;原型改為接觸 2 心)
+  boss.scale=Math.min(2.8,boss.scale+dt*3.2);
+  if(boss.ultT<4.4){
+   // 跑酷追逐:巨大 PAC-MAN 鎖定玩家追趕,玩家靠平台跑跳閃避
+   const tgt=player&&!player.dead?player:alive[0];
+   if(tgt){const dx=(tgt.x+tgt.w/2)-(boss.x+boss.w/2);
+    boss.ultDir=dx>=0?1:-1;
+    boss.x+=boss.ultDir*Math.min(540,Math.abs(dx)*2.2+240)*dt;
+    boss.y+=(((tgt.y-90)+Math.sin(time*3)*24)-boss.y)*Math.min(1,dt*2.2);}
+   boss.face=boss.ultDir;
+   boss.x=clamp(boss.x,20,WORLD-boss.w-20);boss.y=clamp(boss.y,120,560);
+   const bw=boss.w*boss.scale,bh=boss.h*boss.scale;
+   const box={x:boss.x+boss.w/2-bw/2,y:boss.y+boss.h/2-bh/2,w:bw,h:bh};
+   for(const h of alive)if(rectHit(box,h))hurtHero(h,2,boss.ultDir*640);
+   if(Math.random()<dt*7) // 衝刺途中吐幽靈(原版高難度)
+    projs.push({x:boss.x+boss.w/2,y:boss.y,vx:-boss.ultDir*200,vy:-140,r:30,dmg:0.5,
+     friendly:false,ghost:true,img:Math.random()<0.5?'PacManGhost001':'PacManGhost002',life:6,target:alive[0]});
+  }
+  if(boss.ultT<=0){boss.scale=1;boss.y=470;}
+ }
+ if(boss.ultT<=0){boss.scale=1;boss.atkT=1.6;}
+ return true;
+}
 function updateBoss(dt){
  boss.flash=Math.max(0,boss.flash-dt);boss.t-=dt;
+ if(updateBossUlt(dt))return;
+ boss.mp=Math.min(100,boss.mp+1.5625*dt); // 原版 NORMAL 回復率
+ if(boss.mp>=100){bossUltimate();return;}
  if(boss.kind==='bubblun'){
   const target=bossTarget();
   const dx=(target.x+target.w/2)-(boss.x+boss.w/2);
@@ -678,8 +728,10 @@ function draw(){
  if(boss){
   const bf=Math.floor(time*6)%3;
   if(boss.flash>0){ctx.globalAlpha=0.65;}
-  if(boss.kind==='bubblun')drawImg(['bub1','bub2','bub3','bub4','bub5','bub6'][bf],boss.x-10,boss.y-16,boss.w+20,boss.h+20,boss.face<0);
-  else drawImg(['PacMan001','PacMan002','PacMan003'][bf],boss.x-14,boss.y-8,boss.w+28,boss.h+16,boss.face<0);
+  const bs=boss.scale||1,bw2=(boss.w+24)*bs,bh2=(boss.h+18)*bs;
+  if(boss.kind==='bubblun')drawImg(['bub1','bub2','bub3','bub4','bub5','bub6'][bf],boss.x+boss.w/2-bw2/2,boss.y+boss.h/2-bh2/2,bw2,bh2,boss.face<0);
+  else drawImg(['PacMan001','PacMan002','PacMan003'][bf],boss.x+boss.w/2-bw2/2,boss.y+boss.h/2-bh2/2,bw2,bh2,boss.face<0);
+  if(boss.ultT>0){ctx.strokeStyle='#ffe45e';ctx.lineWidth=4;ctx.beginPath();ctx.arc(boss.x+boss.w/2,boss.y+boss.h/2,bw2*0.62,time*9,time*9+4.4);ctx.stroke();}
   ctx.globalAlpha=1;
  }
  for(const p of projs)drawProj(p);
@@ -783,6 +835,12 @@ function drawUI(){
   ctx.strokeStyle='#ffe45e';ctx.lineWidth=2;ctx.strokeRect(240,18,800,30);
   ctx.fillStyle='#fff';ctx.font='bold 19px sans-serif';ctx.textAlign='center';
   ctx.fillText(boss.name+'  '+Math.ceil(boss.hp)+' / '+Math.round(boss.maxhp),640,41);
+  // Boss MP 條(原版 BossMPBar,滿 100 放大招)
+  ctx.fillStyle='#101828';ctx.fillRect(240,50,800,16);
+  ctx.fillStyle=boss.mp>=100?'#ffe45e':'#2e7bff';ctx.fillRect(240,50,800*clamp(boss.mp/100,0,1),16);
+  ctx.strokeStyle='#9fd8ff';ctx.lineWidth=1.5;ctx.strokeRect(240,50,800,16);
+  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';
+  ctx.fillText('MP '+Math.floor(boss.mp)+' / 100'+(boss.ultT>0?'　ULTIMATE!':''),640,63);
  }
 }
 function showShop(){
