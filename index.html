@@ -249,7 +249,7 @@ function customSkill(h,slot){
  }
 }
 function basicAttack(h){
- if(h.dead||state!=='play')return;
+ if(h.dead||state!=='play'||h.cd.a>0)return;
  if(FIRST5.includes(h.kind)){customAttack(h);return;}
  const atk=h.def.atk;h.cd.a=atk.cd*cdMul;h.atkAnim=0.22;
  if(atk.type==='melee'){
