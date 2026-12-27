@@ -1224,7 +1224,7 @@ function showShop(){
 function buy(n){
  if(coins<60)return;coins-=60;
  if(n===1)dmgMul*=1.10;if(n===2)bonusHearts+=1;if(n===3)cdMul*=0.95;
- round++;showShop();
+ showShop();
 }
 let last=performance.now();
 function loop(now){
