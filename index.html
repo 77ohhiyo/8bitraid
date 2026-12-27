@@ -704,19 +704,19 @@ function updateBossUlt(dt){
   boss.y=boss.groundY+Math.sin(time*6)*18;
  }else{
   // PAC-MAN 巨大化橫衝直撞(原版 scale 7 衝過整個房間,碰撞即死;原型改為接觸 2 心)
-  boss.scale=Math.min(2.8,boss.scale+dt*3.2);
+  boss.scale=Math.min(2.2,boss.scale+dt*2.6);
   if(boss.ultT<4.4){
    // 跑酷追逐:巨大 PAC-MAN 鎖定玩家追趕,玩家靠平台跑跳閃避
    const tgt=player&&!player.dead?player:alive[0];
    if(tgt){const dx=(tgt.x+tgt.w/2)-(boss.x+boss.w/2);
     boss.ultDir=dx>=0?1:-1;
-    boss.x+=boss.ultDir*Math.min(360,Math.abs(dx)*1.5+170)*dt; // 使用者要求大招追逐速度放慢
+    boss.x+=boss.ultDir*Math.min(285,Math.abs(dx)*1.2+140)*dt; // 使用者要求大招追逐速度放慢
     boss.y+=(((tgt.y-90)+Math.sin(time*3)*24)-boss.y)*Math.min(1,dt*1.4);}
    boss.face=boss.ultDir;
    boss.x=clamp(boss.x,20,WORLD-boss.w-20);boss.y=clamp(boss.y,120,560);
    const bw=boss.w*boss.scale,bh=boss.h*boss.scale;
    const box={x:boss.x+boss.w/2-bw/2,y:boss.y+boss.h/2-bh/2,w:bw,h:bh};
-   for(const h of alive)if(rectHit(box,h))hurtHero(h,1,boss.ultDir*640); // 原型調整:大招接觸1心
+   for(const h of alive)if(rectHit(box,h))hurtHero(h,0.5,boss.ultDir*640); // 原型調整:大招接觸0.5心
    if(Math.random()<dt*7) // 衝刺途中吐幽靈(原版高難度)
     projs.push({x:boss.x+boss.w/2,y:boss.y,vx:-boss.ultDir*200,vy:-140,r:30,dmg:0.5,
      friendly:false,ghost:true,img:Math.random()<0.5?'PacManGhost001':'PacManGhost002',life:6,target:alive[0]});
