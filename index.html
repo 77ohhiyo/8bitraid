@@ -42,7 +42,7 @@ function makeHero(kind,x,isPlayer){
  return{kind,x,y:560,w:34,h:52,vx:0,vy:0,face:1,onGround:false,
   hearts:8+bonusHearts,maxHearts:8+bonusHearts,invuln:0,shield:0,dead:false,revive:0,
   cd:{x:0,c:0,s:0,d:0},anim:0,atkAnim:0,isPlayer:!!isPlayer,aiT:Math.random()*2,tx:x};}
-let player,allies,boss,projs,bombs,warns,parts,floats;
+let player=null,allies=[],boss=null,projs=[],bombs=[],warns=[],parts=[],floats=[];
 function startGame(){
  player=makeHero('link',300,true);
  allies=[makeHero('rock',420),makeHero('mario',540)];
