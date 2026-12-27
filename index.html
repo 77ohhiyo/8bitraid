@@ -190,7 +190,7 @@ function startGame(st){
  const a1=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
  const a2=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
  allies=[makeHero(a1,420),makeHero(a2,540)];
- const bhp=(stage===3?6400:stage===2?5600:4800)*(1+(round-1)*0.35);
+ const bhp=(stage===3?5400:stage===2?4600:4800)*(1+(round-1)*0.35);
  boss={x:1450,y:stage===3?490:stage===2?500:470,w:150,h:150,vx:0,vy:0,hp:bhp,maxhp:bhp,kind:stage===3?'bomberman':stage===2?'bubblun':'pacman',
   name:stage===3?'BOMBERMAN':stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:stage===3?490:500,mp:0,mpBanT:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0,powerUp:false,rotA:0};
  projs=[];bombs=[];warns=[];parts=[];floats=[];slashes=[];fxs=[];beams=[];pipes=[];pickups=[];time=0;setState('play');playBGM(stage);
