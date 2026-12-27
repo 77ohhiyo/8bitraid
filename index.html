@@ -155,7 +155,7 @@ function makeHero(kind,x,isPlayer){
  return{kind,def,x,y:560,w:34,h:52,vx:0,vy:0,face:1,onGround:false,
   hearts:hp,maxHearts:hp,invuln:0,shield:0,dead:false,revive:0,jumps:0,aimA:0,aiSkillT:2+Math.random()*3,
   cd:{a:0,s:0,d:0,sp:0},anim:0,atkAnim:0,isPlayer:!!isPlayer,aiT:Math.random()*2,tx:x,
-  charge:0,charging:false,magnetT:0,spinT:0,enlargeT:0,laserT:0,hover:false,held:null,counterT:0,slideT:0,ballOut:false,baseMax:hp};}
+  charge:0,charging:false,magnetT:0,spinT:0,enlargeT:0,laserT:0,hover:false,held:null,counterT:0,starT:0,slideT:0,ballOut:false,baseMax:hp};}
 let player=null,allies=[],boss=null,projs=[],bombs=[],warns=[],parts=[],floats=[],slashes=[],fxs=[],beams=[];
 function startGame(st){
  stage=st||1;
@@ -273,8 +273,9 @@ function customAttack(h){
   const frames=item==='potion'?['fx_potion1','fx_potion2','fx_potion3']:item==='star'?['fx_star1','fx_star2','fx_star3','fx_star4']:null;
   spawnProj(h,{vx:Math.cos(a)*640,vy:Math.sin(a)*640-120,dmg:item==='daikon'?27:0,img,kind:'peachitem',item,frames,
    pw:48,ph:48,r:18,life:2.2,grav:700,spin:6});
-  if(item==='star'){for(const t of heroes())t.invuln=Math.max(t.invuln,3);
-   floats.push({x:h.x+17,y:h.y-20,txt:t('teamInvuln'),t:1,c:'#ffe45e'});}
+  if(item==='star'){for(const hh of heroes()){hh.invuln=Math.max(hh.invuln,3);hh.starT=3;
+    for(let i=0;i<14;i++){const aa=i/14*Math.PI*2;parts.push({x:hh.x+17+Math.cos(aa)*40,y:hh.y+26+Math.sin(aa)*40,vx:Math.cos(aa)*160,vy:Math.sin(aa)*160-50,t:0.5,c:'#ffe45e'});}}
+   floats.push({x:h.x+17,y:h.y-34,txt:'★ '+t('teamInvuln')+' ★',t:1.4,c:'#ffe45e'});}
   return;
  }
 }
@@ -610,7 +611,7 @@ function update(dt){
  if(state!=='play')return;time+=dt;shake=Math.max(0,shake-dt*30);
  for(const h of heroes()){
   for(const k in h.cd)h.cd[k]=Math.max(0,h.cd[k]-dt);
-  h.invuln=Math.max(0,h.invuln-dt);h.shield=Math.max(0,h.shield-dt);
+  h.invuln=Math.max(0,h.invuln-dt);h.shield=Math.max(0,h.shield-dt);h.starT=Math.max(0,(h.starT||0)-dt);
   h.magnetT=Math.max(0,h.magnetT-dt);h.laserT=Math.max(0,h.laserT-dt);
   if(h.spinT>0){h.spinT-=dt;h.invuln=Math.max(h.invuln,0.2);
    if(Math.random()<dt*30)parts.push({x:h.x+17+(Math.random()-0.5)*90,y:h.y+26+(Math.random()-0.5)*90,vx:0,vy:-40,t:0.3,c:'#7ee7ff'});}
@@ -879,8 +880,11 @@ function draw(){
   if(h.laserT>0){ctx.fillStyle='#7ee7ff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
    ctx.fillText(t('laser')+h.laserT.toFixed(0),h.x+17,h.y-30);}
   ctx.globalAlpha=1;
-  if(h.shield>0){ctx.strokeStyle='#7ee7ff';ctx.lineWidth=3;ctx.beginPath();
-   ctx.arc(h.x+17,h.y+26,42,0,7);ctx.stroke();}
+  const bub=h.starT>0?'#ffe45e':h.shield>0?'#7ee7ff':h.counterT>0?'#c792ff':h.invuln>=1.5?'#ffffff':null;
+  if(bub){const br=(h.enlargeT>0?66:48)+Math.sin(time*8)*3;
+   ctx.globalAlpha=0.16;ctx.fillStyle=bub;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br,0,7);ctx.fill();
+   ctx.globalAlpha=0.95;ctx.strokeStyle=bub;ctx.lineWidth=4;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br,0,7);ctx.stroke();
+   ctx.lineWidth=2;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br-7,time*6,time*6+4.4);ctx.stroke();ctx.globalAlpha=1;}
   ctx.fillStyle=h===player?'#ffe45e':'#9fd8ff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
   ctx.fillText(h.def.name,h.x+17,h.y-16);
  }
