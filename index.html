@@ -74,7 +74,7 @@ function startGame(st){
  const a1=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
  const a2=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
  allies=[makeHero(a1,420),makeHero(a2,540)];
- const bhp=(stage===2?4600:3600)*(1+(round-1)*0.35);
+ const bhp=(stage===2?5600:4800)*(1+(round-1)*0.35);
  boss={x:1450,y:stage===2?500:470,w:150,h:150,vx:0,vy:0,hp:bhp,maxhp:bhp,kind:stage===2?'bubblun':'pacman',
   name:stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:500,mp:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0};
  projs=[];bombs=[];warns=[];parts=[];floats=[];slashes=[];fxs=[];beams=[];time=0;setState('play');
@@ -476,7 +476,7 @@ function updateBossUlt(dt){
 function updateBoss(dt){
  boss.flash=Math.max(0,boss.flash-dt);boss.t-=dt;
  if(updateBossUlt(dt))return;
- boss.mp=Math.min(100,boss.mp+1.5625*dt); // 原版 NORMAL 回復率
+ boss.mp=Math.min(100,boss.mp+2.6*dt); // 原型調整:約38秒滿,確保大招能觸發(原版1.5625%/秒)
  if(boss.mp>=100){bossUltimate();return;}
  if(boss.kind==='bubblun'){
   const target=bossTarget();
