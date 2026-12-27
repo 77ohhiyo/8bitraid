@@ -716,7 +716,7 @@ function updateBossUlt(dt){
    boss.x=clamp(boss.x,20,WORLD-boss.w-20);boss.y=clamp(boss.y,120,560);
    const bw=boss.w*boss.scale,bh=boss.h*boss.scale;
    const box={x:boss.x+boss.w/2-bw/2,y:boss.y+boss.h/2-bh/2,w:bw,h:bh};
-   for(const h of alive)if(rectHit(box,h))hurtHero(h,2,boss.ultDir*640);
+   for(const h of alive)if(rectHit(box,h))hurtHero(h,1,boss.ultDir*640); // 原型調整:大招接觸1心
    if(Math.random()<dt*7) // 衝刺途中吐幽靈(原版高難度)
     projs.push({x:boss.x+boss.w/2,y:boss.y,vx:-boss.ultDir*200,vy:-140,r:30,dmg:0.5,
      friendly:false,ghost:true,img:Math.random()<0.5?'PacManGhost001':'PacManGhost002',life:6,target:alive[0]});
