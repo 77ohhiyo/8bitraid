@@ -47,6 +47,8 @@ const I18N={
  titleSub:{zh:'Stage 1 PAC-MAN → Stage 2 BUBBLUN\n26 名角色・單人＋AI隊友\n按 Enter 選擇角色',ko:'Stage 1 PAC-MAN → Stage 2 BUBBLUN\n캐릭터 26명 · 싱글 + AI 동료\nEnter를 눌러 캐릭터 선택'},
  clearTime:{zh:'用時 ',ko:'클리어 시간 '},
  coins:{zh:'金幣 ',ko:'코인 '},
+ team:{zh:'隊伍',ko:'파티'},
+ you:{zh:'你',ko:'나'},
  clearStage1:{zh:'\n下方商店強化後按 Enter 前往 Stage 2 — BUBBLUN',ko:'\n아래 상점에서 강화 후 Enter를 눌러 Stage 2 — BUBBLUN으로 이동'},
  clearStage2:{zh:'\n下方商店強化後按 Enter 再戰（Boss 變強）',ko:'\n아래 상점에서 강화 후 Enter를 눌러 재도전 (보스 강화)'},
  survived:{zh:'撐了 ',ko:'생존 시간 '},
@@ -904,6 +906,35 @@ function overlay(t,sub){
  ctx.fillStyle='#fff';ctx.font='24px sans-serif';
  sub.split('\n').forEach((s,i)=>ctx.fillText(s,W/2,360+i*36));
 }
+function fmtHearts(v){return (Math.round(v*2)/2).toString().replace(/\.0$/,'');}
+function drawTeamHUD(){
+ const team=[player,...allies].filter(Boolean);if(!team.length)return;
+ // 概念圖2:右下小頭像,無名稱無HP數字,頭像上方愛心排顯示HP
+ const slotW=62,gap=10,total=team.slice(0,3).length*slotW+(team.slice(0,3).length-1)*gap;
+ const x0=W-8-total;
+ team.slice(0,3).forEach((h,i)=>{
+  const x=x0+i*(slotW+gap);
+  // 愛心排(亮=剩餘,半亮=半顆,暗=已扣)
+  const step=Math.min(8,slotW/Math.max(1,h.maxHearts));
+  for(let j=0;j<h.maxHearts;j++){
+   ctx.globalAlpha=h.dead?0.15:(j<Math.floor(h.hearts)?1:(j<h.hearts?0.55:0.18));
+   drawImg('HeartBullet',x+j*step,H-76,11,11);}
+  ctx.globalAlpha=1;
+  // 小頭像框
+  ctx.fillStyle=h===player?'rgba(255,228,94,0.14)':'rgba(20,24,54,0.9)';
+  ctx.fillRect(x,H-62,slotW,52);
+  ctx.strokeStyle=h===player?'#ffe45e':'#8c96be';
+  ctx.lineWidth=h===player?3:2;ctx.strokeRect(x,H-62,slotW,52);
+  ctx.globalAlpha=h.dead?0.35:1;
+  drawSpriteFit('char_'+h.kind+'_0',x+slotW/2,H-12,44,40,false);
+  ctx.globalAlpha=1;
+  if(h.dead){ctx.strokeStyle='#ff5252';ctx.lineWidth=3;ctx.beginPath();
+   ctx.moveTo(x+10,H-54);ctx.lineTo(x+slotW-10,H-18);
+   ctx.moveTo(x+slotW-10,H-54);ctx.lineTo(x+10,H-18);ctx.stroke();
+   ctx.fillStyle='#ff8a8a';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+   ctx.fillText(Math.ceil(h.revive),x+slotW/2,H-14);}
+ });
+}
 function drawUI(){
  ctx.fillStyle='rgba(0,0,16,0.85)';ctx.fillRect(0,H-64,W,64);
  if(!player)return;
@@ -937,7 +968,8 @@ function drawUI(){
   ctx.fillText(s[1],x+26,H-62+14);
  });
  ctx.fillStyle='#fff';ctx.font='18px sans-serif';ctx.textAlign='left';
- ctx.fillText(t('coins')+coins+'　Stage '+stage+'　Round '+round,680,H-26);
+ ctx.fillText(t('coins')+coins+'　Stage '+stage,648,H-26);
+ drawTeamHUD();
  // Boss 血條
  if(boss&&(state==='play'||state==='win')){
   ctx.fillStyle='#222';ctx.fillRect(240,18,800,30);
