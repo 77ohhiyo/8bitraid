@@ -78,7 +78,7 @@ function physics(h,dt){
 function slash(h){
  if(h.cd.x>0||h.dead)return;h.cd.x=0.38*cdMul;h.atkAnim=0.22;
  // 斬擊弧光特效(原版SwordBeamEffect001-003):不論血量、是否命中都顯示
- slashes.push({src:h,face:h.face,t:0,life:0.24});
+ slashes.push({src:h,face:h.face,t:0,life:0.34});
  const box={x:h.face>0?h.x+h.w-6:h.x-64,y:h.y-14,w:70,h:84};
  if(rectHit(box,boss))damageBoss(19,h); // 原版斬擊傷害19
  if(h.hearts>=h.maxHearts){ // 滿血劍氣(原版BEAM_DAMAGE=18)
@@ -281,7 +281,7 @@ function draw(){
   const fr=['SwordBeamEffect001','SwordBeamEffect002','SwordBeamEffect003'][Math.min(2,Math.floor(sl.t/sl.life*3))];
   const cx=sl.src.x+sl.src.w/2+sl.face*46,cy=sl.src.y+22;
   ctx.globalAlpha=1-sl.t/sl.life*0.55;
-  drawImg(fr,cx-42,cy-52,84,105,sl.face<0);
+  drawImg(fr,cx-52,cy-64,104,130,sl.face<0);
   ctx.globalAlpha=1;
  }
  if(player)for(const h of heroes()){
