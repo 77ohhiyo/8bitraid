@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>8 BIT RAID 網頁版原型 — Stage 1 PAC-MAN</title>
+<title>BOOM — Stage 1 PAC-MAN</title>
 <style>
 body{margin:0;background:#050510;color:#eee;font-family:"Microsoft JhengHei",sans-serif;text-align:center}
 #wrap{max-width:1280px;margin:0 auto;padding:8px}
@@ -270,7 +270,7 @@ function draw(){
  for(const f of floats){ctx.fillStyle=f.c;ctx.fillText(f.txt,f.x,f.y);}
  ctx.restore();
  drawUI();
- if(state==='title')overlay('8 BIT RAID','Stage 1 — PAC-MAN\n單人＋AI隊友原型\n按 Enter 開始');
+ if(state==='title')overlay('BOOM','Stage 1 — PAC-MAN\n單人＋AI隊友原型\n按 Enter 開始');
  if(state==='win')overlay('STAGE CLEAR!','用時 '+time.toFixed(1)+' 秒　金幣 '+coins+'\n下方商店強化後按 Enter 再戰（Boss 變強）');
  if(state==='lose')overlay('GAME OVER','撐了 '+time.toFixed(1)+' 秒\n按 Enter 重新開始');
 }
