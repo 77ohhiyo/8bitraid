@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BOOM — Stage 1 PAC-MAN / Stage 2 BUBBLUN</title>
 <style>
-body{margin:0;background:#050510;color:#eee;font-family:"Microsoft JhengHei",sans-serif;text-align:center}
+body{margin:0;background:#050510;color:#eee;font-family:"Microsoft JhengHei","Malgun Gothic","Apple SD Gothic Neo",sans-serif;text-align:center}
 #wrap{max-width:1280px;margin:0 auto;padding:8px}
 canvas{width:100%;height:auto;background:#000;border:3px solid #334;image-rendering:pixelated}
 #help{font-size:14px;color:#aab;margin:6px}
@@ -11,6 +11,7 @@ button{background:#223;color:#ffe45e;border:2px solid #ffe45e;padding:8px 18px;f
 button:hover{background:#445}
 </style></head><body><div id="wrap">
 <canvas id="cv" width="1280" height="720" tabindex="0"></canvas>
+<div><button id="langZh">繁體中文</button><button id="langKo">한국어</button></div>
 <div><button id="startBtn">選擇角色</button></div>
 <div id="help">方向鍵移動／跳躍（↓快速落下）　A 普攻　S 技能1　D 技能2　SPACE 技能3　Enter 確認／開始</div>
 <div id="shop"></div>
@@ -29,11 +30,98 @@ const platforms=[
  {x:480,y:300,w:280,h:28},{x:1160,y:300,w:280,h:28},{x:820,y:170,w:280,h:28}];
 const CHARS=[{"id": "link", "name": "LINK", "role": "近戰輸出/機動", "passive": "時鐘：命中 Boss 減少所有技能冷卻 0.5 秒", "atk": {"type": "melee", "name": "斬擊", "desc": "4 方向揮劍斬擊並射出劍氣（物理 19＋劍氣 18）", "dmg": 19, "cd": 0.38, "proj": "SwordBeam001", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "鉤爪", "desc": "8 方向快速移動，移動中無敵（冷卻 1.5 秒）", "cd": 1.5, "type": "dash", "dmg": 0}, {"name": "炸彈設置", "desc": "放置 1 秒後爆炸的炸彈，物理傷害 160（冷卻 20 秒）", "cd": 20, "type": "bomb", "dmg": 160}, {"name": "防禦", "desc": "2 秒無敵（冷卻 20 秒）", "cd": 20, "type": "shield", "dmg": 0}]}, {"id": "rockman", "name": "ROCKMAN", "role": "遠程射手", "passive": "滑行：按住↓再跳躍可滑行", "atk": {"type": "ranged", "name": "洛克炮", "desc": "射出檸檬彈；按住 A 蓄力放開射蓄力彈（傷害 8／30／60）", "dmg": 8, "cd": 0.3, "proj": "MagaManBullet", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "潛水飛彈", "desc": "追蹤飛彈，命中 55＋5 秒每秒 40 持續傷害", "cd": 8, "type": "homing", "dmg": 55}, {"name": "磁力飛彈", "desc": "8 秒內普攻變磁力飛彈，垂直對齊 Boss 時直角轉向追蹤（9→10）", "cd": 35, "type": "magnet", "dmg": 0}, {"name": "傳送", "desc": "朝方向傳送移動，移動中無敵（冷卻 20 秒）", "cd": 20, "type": "teleport", "dmg": 0}]}, {"id": "vaus", "name": "VAUS", "role": "飛行/彈球", "passive": "宇宙船：↓＋跳躍推進；空中再按跳躍懸停", "atk": {"type": "ranged", "name": "球攻擊／雷射", "desc": "朝 Boss 丟球，命中彈回、接住重置冷卻，傷害隨距離 1~25；雷射模式改射雷射 6", "dmg": 15, "cd": 0.4, "proj": "VausBall", "rot": 0, "color": "#7ee7ff"}, "skills": [{"name": "旋轉", "desc": "按住 S 旋轉：加速、無敵並擋下周圍投射物", "cd": 4, "type": "spin", "dmg": 0}, {"name": "巨大化模式", "desc": "15 秒最大體力 +2、體型變大，Boss 優先攻擊你（冷卻 45 秒）", "cd": 45, "type": "enlarge", "dmg": 0}, {"name": "雷射模式", "desc": "15 秒普攻改為雷射發射（冷卻 45 秒）", "cd": 45, "type": "lasermode", "dmg": 0}]}, {"id": "sans", "name": "SANS", "role": "閃避/爆發", "passive": "迴避：30% 機率完全閃避攻擊", "atk": {"type": "ranged", "name": "骨頭打擊", "desc": "8 方向丟骨頭，魔法傷害 35", "dmg": 35, "cd": 0.45, "proj": "proj_bone", "rot": 0, "color": "#ffffff"}, "skills": [{"name": "Gaster Blaster", "desc": "召喚龍骨炮朝方向發射光束，魔法傷害 185", "cd": 12, "type": "blaster", "dmg": 185}, {"name": "空間移動", "desc": "8 方向瞬移 4 格，移動中無敵（冷卻 10 秒）", "cd": 10, "type": "teleport", "dmg": 0}, {"name": "無敵登場", "desc": "2 秒無敵但不能攻擊，再按一次解除（冷卻 20 秒）", "cd": 20, "type": "counter", "dmg": 0}]}, {"id": "peach", "name": "PEACH", "role": "投擲/道具", "passive": "輕盈身體：按住跳躍緩降；受治療上限 0.5 心", "atk": {"type": "ranged", "name": "投擲", "desc": "丟出目前舉著的物品；沒舉東西時不能使用", "dmg": 27, "cd": 0.42, "proj": "proj_daikon", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "舉蘿蔔", "desc": "舉起蘿蔔，再按 A 丟出（物理 27）", "cd": 1, "type": "heave", "dmg": 27}, {"name": "舉藥水", "desc": "舉起藥水，丟中隊友回復 1 心、丟中 Boss 降低攻擊", "cd": 6, "type": "heave", "dmg": 0}, {"name": "舉星星", "desc": "舉起星星加速，丟出瞬間全隊 3 秒無敵（冷卻 22 秒）", "cd": 22, "type": "heave", "dmg": 0}]}, {"id": "zelda", "name": "ZELDA", "role": "輔助/魔法", "passive": "神聖：技能冷卻較短", "atk": {"type": "ranged", "name": "射箭", "desc": "射出光之箭", "dmg": 17, "cd": 0.5, "proj": "proj_arrow", "rot": 1.5708, "color": "#ffe9a8"}, "skills": [{"name": "時之歌", "desc": "回復自己 1 顆心", "cd": 16, "type": "heal", "dmg": 0}, {"name": "三角之力", "desc": "釋放三角之力衝擊周圍", "cd": 14, "type": "nova", "dmg": 120}, {"name": "魔法屏障", "desc": "展開魔法屏障抵擋傷害", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "mario", "name": "MARIO", "role": "設置/支援", "passive": "跳躍人：跳躍力優秀", "atk": {"type": "ranged", "name": "火球", "desc": "丟出彈跳火球", "dmg": 16, "cd": 0.42, "proj": "MarioFireBall001", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "水管設置", "desc": "設置水管形成護盾", "cd": 14, "type": "shield", "dmg": 0}, {"name": "生成蘑菇", "desc": "吃蘑菇回復 1 顆心", "cd": 18, "type": "heal", "dmg": 0}, {"name": "無敵星星", "desc": "無敵星星護體一段時間", "cd": 22, "type": "shield", "dmg": 0}]}, {"id": "zero", "name": "ZERO", "role": "近戰連段", "passive": "二段跳：可在空中再跳一次", "atk": {"type": "melee", "name": "Z 光劍", "desc": "揮舞光劍斬擊", "dmg": 21, "cd": 0.36, "proj": null, "rot": 0, "color": "#7dff8a"}, "skills": [{"name": "疾風牙", "desc": "向前疾風突進斬擊", "cd": 6, "type": "dash", "dmg": 70}, {"name": "龍炎刃", "desc": "火焰劍氣衝擊周圍", "cd": 12, "type": "nova", "dmg": 120}, {"name": "屏障", "desc": "展開能量屏障", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "sonic", "name": "SONIC", "role": "高速機動", "passive": "混沌翡翠：移動速度最快", "atk": {"type": "melee", "name": "歸巢攻擊", "desc": "旋轉身體撞擊敵人", "dmg": 18, "cd": 0.4, "proj": null, "rot": 0, "color": "#4da3ff"}, "skills": [{"name": "旋轉衝刺", "desc": "高速旋轉衝刺", "cd": 5, "type": "dash", "dmg": 65}, {"name": "踩踏", "desc": "高高躍起踩踏攻擊", "cd": 10, "type": "upper", "dmg": 90}, {"name": "加速", "desc": "加速衝刺並短暫無敵", "cd": 14, "type": "teleport", "dmg": 0}]}, {"id": "airman", "name": "AIRMAN", "role": "風系控制", "passive": "風充能：普攻帶有風壓", "atk": {"type": "ranged", "name": "空氣射擊", "desc": "射出空氣彈", "dmg": 15, "cd": 0.38, "proj": null, "rot": 0, "color": "#bfefff"}, "skills": [{"name": "強風", "desc": "扇形吹出強風彈幕", "cd": 9, "type": "spread", "dmg": 45}, {"name": "風控制", "desc": "發射追蹤風彈", "cd": 11, "type": "homing", "dmg": 100}, {"name": "龍捲風模式", "desc": "召喚龍捲風席捲周圍", "cd": 16, "type": "nova", "dmg": 130}]}, {"id": "samus", "name": "SAMUS", "role": "射手/升級型", "passive": "升級：傷害隨戰鬥逐漸提升", "atk": {"type": "ranged", "name": "能量光束", "desc": "射出能量光束彈", "dmg": 16, "cd": 0.36, "proj": "proj_powerbeam", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "飛彈", "desc": "發射追蹤飛彈", "cd": 8, "type": "homing", "dmg": 95}, {"name": "冰凍光束", "desc": "射出強力冰凍光束", "cd": 13, "type": "big", "dmg": 140}, {"name": "變形球", "desc": "變形球放置炸彈爆炸", "cd": 15, "type": "bomb", "dmg": 140}]}, {"id": "yoshi", "name": "YOSHI", "role": "支援/騎乘", "passive": "敏捷身體：移動與跳躍靈活", "atk": {"type": "ranged", "name": "丟蛋", "desc": "丟出蛋攻擊", "dmg": 16, "cd": 0.45, "proj": "proj_egg", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "吞食", "desc": "吞食回復 1 顆心", "cd": 16, "type": "heal", "dmg": 0}, {"name": "騎乘模式", "desc": "向前衝刺一段距離", "cd": 9, "type": "dash", "dmg": 60}, {"name": "蛋殼護盾", "desc": "躲進蛋殼抵擋傷害", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "dedede", "name": "DEDEDE", "role": "重錘近戰", "passive": "弱弱強：第三次攻擊強化", "atk": {"type": "melee", "name": "錘擊", "desc": "揮舞大錘重擊", "dmg": 24, "cd": 0.55, "proj": null, "rot": 0, "color": "#ffd24d"}, "skills": [{"name": "星星吐息", "desc": "扇形吐出星星", "cd": 9, "type": "spread", "dmg": 50}, {"name": "旋風", "desc": "旋轉大錘席捲周圍", "cd": 12, "type": "nova", "dmg": 125}, {"name": "反擊", "desc": "擺出反擊架勢形成護盾", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "tetromino", "name": "TETROMINO", "role": "方塊設置", "passive": "獎勵方塊：命中累積獎勵", "atk": {"type": "ranged", "name": "硬降", "desc": "丟出方塊攻擊", "dmg": 18, "cd": 0.5, "proj": "proj_tetromino", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "L 型方塊門", "desc": "設置方塊門形成護盾", "cd": 14, "type": "shield", "dmg": 0}, {"name": "方塊保留", "desc": "保留方塊回復 1 顆心", "cd": 18, "type": "heal", "dmg": 0}, {"name": "O 型形態", "desc": "變成 O 型方塊衝擊周圍", "cd": 15, "type": "nova", "dmg": 120}]}, {"id": "kamek", "name": "KAMEK", "role": "魔法/飛行", "passive": "電擊：普攻附帶魔法", "atk": {"type": "ranged", "name": "魔法粉塵", "desc": "射出魔法粉塵彈", "dmg": 16, "cd": 0.42, "proj": null, "rot": 0, "color": "#c792ff"}, "skills": [{"name": "指揮魔法", "desc": "發射追蹤魔法彈", "cd": 9, "type": "homing", "dmg": 100}, {"name": "飛行魔法", "desc": "乘掃帚向前飛行衝刺", "cd": 8, "type": "dash", "dmg": 55}, {"name": "保護罩", "desc": "展開魔法保護罩", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "taizo", "name": "TAIZO", "role": "地形/陷阱", "passive": "強韌：血量較多", "atk": {"type": "ranged", "name": "打氣", "desc": "用打氣筒攻擊敵人", "dmg": 15, "cd": 0.4, "proj": "proj_pump", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "落石", "desc": "召喚落石從天而降", "cd": 12, "type": "rain", "dmg": 55}, {"name": "種花", "desc": "種花回復 1 顆心", "cd": 18, "type": "heal", "dmg": 0}, {"name": "掘地", "desc": "掘地快速移動並短暫無敵", "cd": 9, "type": "teleport", "dmg": 0}]}, {"id": "rosalina", "name": "ROSALINA", "role": "雙形態魔法", "passive": "力場：奇可陪伴作戰", "atk": {"type": "ranged", "name": "流星", "desc": "射出流星彈", "dmg": 16, "cd": 0.42, "proj": "proj_star", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "飛行", "desc": "向前飛行衝刺", "cd": 8, "type": "dash", "dmg": 55}, {"name": "魔法轉換", "desc": "連射三發流星", "cd": 11, "type": "burst", "dmg": 48}, {"name": "奇可護盾", "desc": "奇可展開護盾保護", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "bill", "name": "BILL", "role": "槍械射手", "passive": "槍械大師：普攻射速快", "atk": {"type": "ranged", "name": "射擊", "desc": "用步槍射擊", "dmg": 13, "cd": 0.26, "proj": "proj_billbullet", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "旋轉跳", "desc": "旋轉跳躍攻擊", "cd": 8, "type": "upper", "dmg": 80}, {"name": "換槍", "desc": "換成散射槍扇形射擊", "cd": 10, "type": "spread", "dmg": 42}, {"name": "屏障", "desc": "展開能量屏障", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "lee", "name": "LEE", "role": "武術近戰", "passive": "內功：近戰傷害高", "atk": {"type": "melee", "name": "秘笈", "desc": "施展武術拳腳攻擊", "dmg": 22, "cd": 0.38, "proj": null, "rot": 0, "color": "#ffb347"}, "skills": [{"name": "重擊", "desc": "蓄力重擊衝擊周圍", "cd": 10, "type": "nova", "dmg": 115}, {"name": "背後攻擊", "desc": "閃到前方突襲", "cd": 8, "type": "teleport", "dmg": 0}, {"name": "金剛不壞", "desc": "金剛不壞之身抵擋傷害", "cd": 18, "type": "shield", "dmg": 0}]}, {"id": "pikachu", "name": "PIKACHU", "role": "電系機動", "passive": "靜電：攻擊附帶電流", "atk": {"type": "melee", "name": "抓擊", "desc": "用爪子抓擊敵人", "dmg": 18, "cd": 0.36, "proj": null, "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "鐵尾", "desc": "鐵尾橫掃周圍", "cd": 9, "type": "nova", "dmg": 105}, {"name": "十萬伏特", "desc": "召喚雷電從天而降", "cd": 14, "type": "rain", "dmg": 60}, {"name": "伏特攻擊", "desc": "全身帶電高速衝刺", "cd": 11, "type": "dash", "dmg": 110}]}, {"id": "penta", "name": "PENTA", "role": "治療/地形", "passive": "螺旋槳：落下速度較慢", "atk": {"type": "ranged", "name": "企鵝動作", "desc": "丟出魚攻擊", "dmg": 15, "cd": 0.42, "proj": "proj_fish", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "治療魚", "desc": "吃治療魚回復 1 顆心", "cd": 15, "type": "heal", "dmg": 0}, {"name": "裂縫設置", "desc": "設置裂縫陷阱爆炸", "cd": 13, "type": "bomb", "dmg": 125}, {"name": "冰凍", "desc": "冰凍衝擊周圍敵人", "cd": 14, "type": "nova", "dmg": 110}]}, {"id": "ryu", "name": "RYU", "role": "刺客", "passive": "弱點：暴擊傷害高", "atk": {"type": "ranged", "name": "手裏劍", "desc": "丟出手裏劍", "dmg": 16, "cd": 0.34, "proj": "proj_dagger", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "斬殺", "desc": "瞬身斬殺突進", "cd": 7, "type": "dash", "dmg": 95}, {"name": "刀刃亂舞", "desc": "扇形丟出多把刀刃", "cd": 11, "type": "spread", "dmg": 48}, {"name": "踏影", "desc": "踏影瞬移並短暫無敵", "cd": 10, "type": "teleport", "dmg": 0}]}, {"id": "luigi", "name": "LUIGI", "role": "雙形態", "passive": "敏捷：跳躍與移動靈活", "atk": {"type": "ranged", "name": "丟錘", "desc": "丟出旋轉鐵錘", "dmg": 17, "cd": 0.45, "proj": "proj_hammer", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "頭槌", "desc": "向前頭槌衝刺", "cd": 8, "type": "dash", "dmg": 80}, {"name": "形態切換", "desc": "切換形態連丟三錘", "cd": 11, "type": "burst", "dmg": 50}, {"name": "防禦", "desc": "擺出防禦架勢形成護盾", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "pit", "name": "PIT", "role": "弓箭手", "passive": "弱點：箭矢傷害高", "atk": {"type": "ranged", "name": "命運之弓", "desc": "射出命運之箭", "dmg": 18, "cd": 0.45, "proj": "proj_pitarrow", "rot": 1.5708, "color": "#ffe45e"}, "skills": [{"name": "跳躍", "desc": "展翅高跳攻擊", "cd": 8, "type": "upper", "dmg": 75}, {"name": "光之箭", "desc": "射出強力光之箭", "cd": 13, "type": "big", "dmg": 145}, {"name": "水晶護盾", "desc": "展開水晶護盾", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "vicviper", "name": "VIC VIPER", "role": "飛行射手", "passive": "飛行區：機體飛行靈活", "atk": {"type": "ranged", "name": "射擊", "desc": "戰機射擊", "dmg": 14, "cd": 0.3, "proj": "proj_vicbullet", "rot": 0, "color": "#ffe45e"}, "skills": [{"name": "雷射", "desc": "發射強力雷射", "cd": 12, "type": "big", "dmg": 140}, {"name": "Option 子機", "desc": "子機連射三發", "cd": 10, "type": "burst", "dmg": 45}, {"name": "齒輪護盾", "desc": "齒輪護盾環繞保護", "cd": 16, "type": "shield", "dmg": 0}]}, {"id": "simon", "name": "SIMON", "role": "道具/農裝", "passive": "刷寶：命中累積道具能量", "atk": {"type": "melee", "name": "武器", "desc": "揮舞鞭子攻擊", "dmg": 21, "cd": 0.42, "proj": null, "rot": 0, "color": "#ff9d5c"}, "skills": [{"name": "跳躍", "desc": "高跳鞭擊", "cd": 8, "type": "upper", "dmg": 85}, {"name": "背包", "desc": "丟出十字架道具扇形攻擊", "cd": 12, "type": "spread", "dmg": 52}, {"name": "隱形藥水", "desc": "喝下隱形藥水短暫無敵", "cd": 18, "type": "shield", "dmg": 0}]}];
 const CHAR_BY_ID={};for(const c of CHARS)CHAR_BY_ID[c.id]=c;
+// ===== 語言切換 繁體中文/한국어 =====
+let lang='zh';
+try{const sv=localStorage.getItem('boom-lang');lang=(sv==='ko'||sv==='zh')?sv:((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'zh');}catch(e){lang=((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'zh');}
+const I18N={
+ selectChar:{zh:'選擇角色',ko:'캐릭터 선택'},
+ startGame:{zh:'開始遊戲',ko:'게임 시작'},
+ goStage2:{zh:'前往 Stage 2',ko:'Stage 2로 이동'},
+ rematch:{zh:'再戰一場',ko:'다시 도전'},
+ help:{zh:'方向鍵移動／跳躍（↓快速落下）　A 普攻　S 技能1　D 技能2　SPACE 技能3　Enter 確認／開始',ko:'방향키 이동/점프 (↓ 빠른 낙하)　A 기본 공격　S 스킬 1　D 스킬 2　SPACE 스킬 3　Enter 확인/시작'},
+ selectHint:{zh:'方向鍵 / 點選選擇　Enter 開始遊戲　Stage 1 PAC-MAN → Stage 2 BUBBLUN',ko:'방향키 / 클릭으로 선택　Enter 게임 시작　Stage 1 PAC-MAN → Stage 2 BUBBLUN'},
+ passive:{zh:'被動',ko:'패시브'},
+ cooldown:{zh:'冷卻',ko:'쿨타임'},
+ sec:{zh:'秒',ko:'초'},
+ pressEnter:{zh:'按 Enter 或「開始遊戲」出發',ko:'Enter 또는 「게임 시작」을 눌러 출발'},
+ titleSub:{zh:'Stage 1 PAC-MAN → Stage 2 BUBBLUN\n26 名角色・單人＋AI隊友\n按 Enter 選擇角色',ko:'Stage 1 PAC-MAN → Stage 2 BUBBLUN\n캐릭터 26명 · 싱글 + AI 동료\nEnter를 눌러 캐릭터 선택'},
+ clearTime:{zh:'用時 ',ko:'클리어 시간 '},
+ coins:{zh:'金幣 ',ko:'코인 '},
+ clearStage1:{zh:'\n下方商店強化後按 Enter 前往 Stage 2 — BUBBLUN',ko:'\n아래 상점에서 강화 후 Enter를 눌러 Stage 2 — BUBBLUN으로 이동'},
+ clearStage2:{zh:'\n下方商店強化後按 Enter 再戰（Boss 變強）',ko:'\n아래 상점에서 강화 후 Enter를 눌러 재도전 (보스 강화)'},
+ survived:{zh:'撐了 ',ko:'생존 시간 '},
+ pressRestart:{zh:'\n按 Enter 重新開始',ko:'\nEnter를 눌러 다시 시작'},
+ shopTitle:{zh:'商店（金幣 ',ko:'상점 (코인 '},
+ shopEach:{zh:'，每項 60）：',ko:', 각 60):'},
+ shopDmg:{zh:'傷害 +10%',ko:'데미지 +10%'},
+ shopHp:{zh:'體力 +1 心',ko:'체력 +1 하트'},
+ shopCd:{zh:'冷卻 -5%',ko:'쿨타임 -5%'},
+ revive:{zh:'復活 ',ko:'부활 '},
+ magnet:{zh:'磁力 ',ko:'자력 '},
+ laser:{zh:'雷射 ',ko:'레이저 '},
+ holdItem:{zh:'先舉起物品(S/D/SPACE)',ko:'먼저 아이템을 들어 올리세요 (S/D/SPACE)'},
+ teamInvuln:{zh:'全隊無敵!',ko:'파티 전체 무적!'},
+ magnetMode:{zh:'磁力飛彈模式',ko:'자력 미사일 모드'},
+ enlarge:{zh:'巨大化!',ko:'거대화!'},
+ laserMode:{zh:'雷射模式!',ko:'레이저 모드!'},
+ liftDaikon:{zh:'舉起蘿蔔',ko:'무를 들어 올림'},
+ liftPotion:{zh:'舉起藥水',ko:'포션을 들어 올림'},
+ liftStar:{zh:'舉起星星',ko:'별을 들어 올림'},
+ ultBub:{zh:'PUZZLE BOBBLE! 閃避落下的泡泡!',ko:'PUZZLE BOBBLE! 떨어지는 버블을 피하세요!'},
+ ultPac:{zh:'巨大化追逐! 快跑!',ko:'거대화 추격! 도망치세요!'},
+ dotDmg:{zh:'持續傷害',ko:'지속 데미지'},
+ atkDown:{zh:'攻擊下降',ko:'공격력 감소'},
+ heal:{zh:'回復',ko:'회복'},
+ blocked:{zh:'擋下!',ko:'막았다!'}
+};
+function t(k){const e=I18N[k];return e?(e[lang]||e.zh):k;}
+// 26 角色韓文翻譯 [定位,被動,普攻名,普攻敘述,[[技能名,敘述]x3]]
+const KO_CHARS={
+link:['근접 딜러/기동','시계: 보스를 맞히면 모든 스킬 쿨타임 0.5초 감소','베기','4방향으로 검을 휘둘러 검기를 발사 (물리 19 + 검기 18)',[['후크샷','8방향으로 빠르게 이동, 이동 중 무적 (쿨타임 1.5초)'],['폭탄 설치','1초 후 폭발하는 폭탄 설치, 물리 데미지 160 (쿨타임 20초)'],['방어','2초간 무적 (쿨타임 20초)']]],
+rockman:['원거리 사수','슬라이딩: ↓를 누른 채 점프하면 슬라이딩','록 버스터','레몬 탄 발사; A를 길게 눌러 차지 후 놓으면 차지 샷 발사 (데미지 8/30/60)',[['다이브 미사일','유도 미사일, 명중 시 55 + 5초간 초당 40 지속 데미지'],['자력 미사일','8초간 기본 공격이 자력 미사일로 변경, 보스와 수직으로 정렬되면 직각으로 꺾여 추적 (9→10)'],['텔레포트','방향으로 순간이동, 이동 중 무적 (쿨타임 20초)']]],
+vaus:['비행/공 튕기기','우주선: ↓+점프로 추진; 공중에서 다시 점프하면 호버링','공 공격/레이저','보스를 향해 공을 던지고, 맞히면 튕겨 돌아옴. 받으면 쿨타임 초기화, 거리에 따라 데미지 1~25; 레이저 모드에서는 레이저 6 발사', [['스핀','S를 길게 눌러 회전: 가속, 무적, 주변 투사체 차단'],['거대화 모드','15초간 최대 체력 +2, 몸집이 커지고 보스가 우선 공격 (쿨타임 45초)'],['레이저 모드','15초간 기본 공격이 레이저 발사로 변경 (쿨타임 45초)']]],
+sans:['회피/폭딜','회피: 30% 확률로 공격을 완전히 회피','뼈 공격','8방향으로 뼈를 던짐, 마법 데미지 35', [['Gaster Blaster','가스터 블래스터를 소환해 방향으로 빔 발사, 마법 데미지 185'],['공간 이동','8방향으로 4칸 순간이동, 이동 중 무적 (쿨타임 10초)'],['무적 등장','2초간 무적이지만 공격 불가, 다시 누르면 해제 (쿨타임 20초)']]],
+peach:['투척/아이템','가벼운 몸: 점프를 길게 누르면 천천히 낙하; 받는 치유 상한 0.5 하트','던지기','들고 있는 아이템을 던짐; 아무것도 들지 않았으면 사용 불가', [['무 들기','무를 들어 올린 뒤 A로 던짐 (물리 27)'],['포션 들기','포션을 들어 올림. 아군에게 맞히면 체력 1 하트 회복, 보스에게 맞히면 공격력 감소'],['별 들기','별을 들어 올리면 가속, 던지는 순간 파티 전체 3초 무적 (쿨타임 22초)']]],
+zelda:['서포터/마법','신성: 스킬 쿨타임이 짧음','활 쏘기','빛의 화살 발사', [['시간의 노래','자신의 체력 1 하트 회복'],['트라이포스','트라이포스의 충격으로 주변 공격'],['마법 방벽','마법 방벽을 펼쳐 데미지를 막음']]],
+mario:['설치/지원','점프맨: 점프력이 뛰어남','파이어볼','튕기는 파이어볼 던지기', [['파이프 설치','파이프를 설치해 방패로 사용'],['버섯 생성','버섯을 먹어 체력 1 하트 회복'],['무적 별','일정 시간 무적 별로 보호']]],
+zero:['근접 콤보','2단 점프: 공중에서 한 번 더 점프 가능','Z 세이버','빔 세이버를 휘둘러 베기', [['질풍아','앞으로 질풍처럼 돌진해 베기'],['용염인','화염 검기로 주변 충격'],['배리어','에너지 배리어 전개']]],
+sonic:['고속 기동','카오스 에메랄드: 이동 속도가 가장 빠름','호밍 어택','몸을 회전시켜 적에게 돌격', [['스핀 대시','고속 회전 돌진'],['스톰프','높이 뛰어올라 밟아 공격'],['가속','가속 돌진하며 잠시 무적']]],
+airman:['바람 제어','바람 충전: 기본 공격에 풍압이 실림','에어 슛','공기 탄 발사', [['강풍','부채꼴로 강풍 탄막 발사'],['바람 제어','유도 바람 탄 발사'],['토네이도 모드','토네이도를 소환해 주변을 휩씀']]],
+samus:['사수/성장형','업그레이드: 전투 중 데미지가 점점 상승','파워 빔','에너지 빔 탄 발사', [['미사일','유도 미사일 발사'],['아이스 빔','강력한 빙결 빔 발사'],['모프 볼','모프 볼로 변해 폭탄을 놓고 폭발']]],
+yoshi:['지원/탑승','민첩한 몸: 이동과 점프가 유연함','알 던지기','알을 던져 공격', [['삼키기','삼켜서 체력 1 하트 회복'],['탑승 모드','앞으로 일정 거리 돌진'],['알껍질 방패','알껍질에 숨어 데미지를 막음']]],
+dedede:['해머 근접','약약강: 세 번째 공격 강화','해머 공격','큰 해머를 휘둘러 강타', [['별 숨결','부채꼴로 별을 뿜어냄'],['회오리','해머를 회전시켜 주변을 휩씀'],['반격','반격 자세를 취해 방패 형성']]],
+tetromino:['블록 설치','보너스 블록: 명중 시 보너스 누적','하드 드롭','블록을 던져 공격', [['L 블록 문','블록 문을 설치해 방패로 사용'],['블록 홀드','블록을 보관해 체력 1 하트 회복'],['O 형태','O 블록으로 변해 주변 충격']]],
+kamek:['마법/비행','전격: 기본 공격에 마법이 실림','마법 가루','마법 가루 탄 발사', [['지휘 마법','유도 마법 탄 발사'],['비행 마법','빗자루를 타고 앞으로 비행 돌진'],['보호막','마법 보호막 전개']]],
+taizo:['지형/함정','강인함: 체력이 많음','펌프질','펌프로 적을 공격', [['낙석','하늘에서 낙석 소환'],['꽃 심기','꽃을 심어 체력 1 하트 회복'],['땅 파기','땅을 파서 빠르게 이동하며 잠시 무적']]],
+rosalina:['이중 형태 마법','역장: 치코가 함께 전투','유성','유성 탄 발사', [['비행','앞으로 비행 돌진'],['마법 변환','유성 3발 연속 발사'],['치코 방패','치코가 방패를 펼쳐 보호']]],
+bill:['총기 사수','총기 마스터: 기본 공격 연사 속도가 빠름','사격','소총으로 사격', [['회전 점프','회전하며 점프 공격'],['총 교체','산탄총으로 바꿔 부채꼴 사격'],['배리어','에너지 배리어 전개']]],
+lee:['무술 근접','내공: 근접 데미지가 높음','비급','무술 주먹과 발차기 공격', [['강타','힘을 모아 주변 충격'],['후방 공격','앞으로 순간이동해 기습'],['금강불괴','금강불괴의 몸으로 데미지를 막음']]],
+pikachu:['전기 기동','정전기: 공격에 전류가 실림','할퀴기','발톱으로 적을 할퀴기', [['아이언테일','아이언테일로 주변을 휩씀'],['10만 볼트','하늘에서 번개 소환'],['볼트태클','온몸에 전기를 두르고 고속 돌진']]],
+penta:['치유/지형','프로펠러: 낙하 속도가 느림','펭귄 액션','물고기를 던져 공격', [['치유 물고기','치유 물고기를 먹어 체력 1 하트 회복'],['균열 설치','균열 함정을 설치해 폭발'],['빙결','빙결 충격으로 주변 적 공격']]],
+ryu:['암살자','약점: 치명타 데미지가 높음','수리검','수리검 던지기', [['참살','순간이동해 베며 돌진'],['칼날 난무','부채꼴로 칼날 여러 개 던지기'],['그림자 밟기','그림자를 밟아 순간이동하며 잠시 무적']]],
+luigi:['이중 형태','민첩: 점프와 이동이 유연함','해머 던지기','회전하는 해머 던지기', [['헤드버트','앞으로 머리 박치기 돌진'],['형태 전환','형태를 바꿔 해머 3개 연속 던지기'],['방어','방어 자세를 취해 방패 형성']]],
+pit:['궁수','약점: 화살 데미지가 높음','운명의 활','운명의 화살 발사', [['점프','날개를 펼쳐 높이 뛰어 공격'],['빛의 화살','강력한 빛의 화살 발사'],['크리스털 방패','크리스털 방패 전개']]],
+vicviper:['비행 사수','비행 구역: 기체 비행이 유연함','사격','전투기로 사격', [['레이저','강력한 레이저 발사'],['옵션 자폭기','옵션이 3발 연속 사격'],['기어 방패','기어 방패가 회전하며 보호']]],
+simon:['아이템/파밍','보물 사냥: 명중 시 아이템 에너지 누적','무기','채찍을 휘둘러 공격', [['점프','높이 뛰어 채찍 공격'],['배낭','십자가 아이템을 부채꼴로 던져 공격'],['투명 포션','투명 포션을 마셔 잠시 무적']]]
+};
+function charLoc(c){if(lang!=='ko'||!KO_CHARS[c.id])return{role:c.role,passive:c.passive,atkName:c.atk.name,atkDesc:c.atk.desc,skills:c.skills.map(s=>[s.name,s.desc])};
+ const k=KO_CHARS[c.id];return{role:k[0],passive:k[1],atkName:k[2],atkDesc:k[3],skills:k[4]};}
+let shopShown=false;
+function applyLang(){
+ document.documentElement.lang=lang==='ko'?'ko':'zh-Hant';
+ const help=document.getElementById('help');if(help)help.textContent=t('help');
+ const bz=document.getElementById('langZh'),bk=document.getElementById('langKo');
+ if(bz){bz.style.background=lang==='zh'?'#ffe45e':'#223';bz.style.color=lang==='zh'?'#111':'#ffe45e';}
+ if(bk){bk.style.background=lang==='ko'?'#ffe45e':'#223';bk.style.color=lang==='ko'?'#111':'#ffe45e';}
+ setState(state);if(shopShown)showShop();
+}
+function setLang(l){lang=l;try{localStorage.setItem('boom-lang',l);}catch(e){}applyLang();}
+
 let selIndex=0,stage=1;
 const keys={};let state='title',time=0,shake=0,coins=0,round=1;
 let dmgMul=1,cdMul=1,bonusHearts=0;
 const startBtn=document.getElementById('startBtn');
-function setState(st){state=st;startBtn.textContent=st==='title'?'選擇角色':st==='select'?'開始遊戲':st==='win'?(stage===1?'前往 Stage 2':'再戰一場'):st==='lose'?'再戰一場':'開始遊戲';}
+function setState(st){state=st;startBtn.textContent=st==='title'?t('selectChar'):st==='select'?t('startGame'):st==='win'?(stage===1?t('goStage2'):t('rematch')):st==='lose'?t('rematch'):t('startGame');}
 function gotoSelect(){setState('select');}
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;keys[e.key]=true;keys[e.code]=true;
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
@@ -49,6 +137,9 @@ addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;keys[e.key]=true;k
  else if(state==='lose'&&e.key==='Enter')startGame(stage);});
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;keys[e.key]=false;keys[e.code]=false;});
 startBtn.addEventListener('click',()=>{cv.focus();if(state==='title')gotoSelect();else if(state==='select')startGame(1);else if(state==='win'){if(stage===1)startGame(2);else{round++;startGame(1);}}else if(state==='lose')startGame(stage);});
+document.getElementById('langZh').addEventListener('click',()=>{setLang('zh');cv.focus();});
+document.getElementById('langKo').addEventListener('click',()=>{setLang('ko');cv.focus();});
+applyLang();
 cv.addEventListener('click',e=>{cv.focus();
  if(state==='title'){gotoSelect();return;}
  if(state==='select'){const r=cv.getBoundingClientRect();
@@ -173,14 +264,14 @@ function customAttack(h){
  if(h.kind==='sans'){h.cd.a=atk.cd*cdMul;h.atkAnim=0.2;
   spawnProj(h,{vx:Math.cos(a)*720,vy:Math.sin(a)*720,dmg:35,img:'fx_bone',kind:'gen',pw:30,ph:64,r:16,life:1.6,rot:Math.PI/2});return;}
  if(h.kind==='peach'){
-  if(!h.held){if(h.isPlayer)floats.push({x:h.x+17,y:h.y-14,txt:'先舉起物品(S/D/SPACE)',t:0.8,c:'#ffd24d'});return;}
+  if(!h.held){if(h.isPlayer)floats.push({x:h.x+17,y:h.y-14,txt:t('holdItem'),t:0.8,c:'#ffd24d'});return;}
   const item=h.held;h.held=null;h.cd.a=atk.cd*cdMul;h.atkAnim=0.25;
   const img=item==='daikon'?'fx_daikon':item==='potion'?'fx_potion1':'fx_star1';
   const frames=item==='potion'?['fx_potion1','fx_potion2','fx_potion3']:item==='star'?['fx_star1','fx_star2','fx_star3','fx_star4']:null;
   spawnProj(h,{vx:Math.cos(a)*640,vy:Math.sin(a)*640-120,dmg:item==='daikon'?27:0,img,kind:'peachitem',item,frames,
    pw:48,ph:48,r:18,life:2.2,grav:700,spin:6});
   if(item==='star'){for(const t of heroes())t.invuln=Math.max(t.invuln,3);
-   floats.push({x:h.x+17,y:h.y-20,txt:'全隊無敵!',t:1,c:'#ffe45e'});}
+   floats.push({x:h.x+17,y:h.y-20,txt:t('teamInvuln'),t:1,c:'#ffe45e'});}
   return;
  }
 }
@@ -212,7 +303,7 @@ function customSkill(h,slot){
   if(slot===0){h.cd.s=8*cdMul;
    spawnProj(h,{vx:h.face*380,vy:-300,dmg:55,img:'fx_divemissile',kind:'dive',pw:56,ph:56,r:20,life:3.4,homing:1});}
   else if(slot===1){h.cd.d=35*cdMul;h.magnetT=8;
-   floats.push({x:h.x+17,y:h.y-18,txt:'磁力飛彈模式',t:1,c:'#ff6b81'});}
+   floats.push({x:h.x+17,y:h.y-18,txt:t('magnetMode'),t:1,c:'#ff6b81'});}
   else{h.cd.sp=20*cdMul;
    addFx(['fx_teleporttarget'],h.x+17,h.y+24,90,90,0.45,{});
    h.x=clamp(h.x+Math.cos(a)*300,10,WORLD-h.w-10);h.y=clamp(h.y+Math.sin(a)*160,40,600);
@@ -223,9 +314,9 @@ function customSkill(h,slot){
  if(h.kind==='vaus'){
   if(slot===0){h.cd.s=4*cdMul;h.spinT=h.isPlayer?999:1.6;h.invuln=Math.max(h.invuln,0.5);}
   else if(slot===1){h.cd.d=45*cdMul;h.enlargeT=15;h.maxHearts=h.baseMax+2;h.hearts=Math.min(h.maxHearts,h.hearts+2);
-   floats.push({x:h.x+17,y:h.y-18,txt:'巨大化!',t:1,c:'#ffe45e'});}
+   floats.push({x:h.x+17,y:h.y-18,txt:t('enlarge'),t:1,c:'#ffe45e'});}
   else{h.cd.sp=45*cdMul;h.laserT=15;h.cd.a=0;
-   floats.push({x:h.x+17,y:h.y-18,txt:'雷射模式!',t:1,c:'#7ee7ff'});}
+   floats.push({x:h.x+17,y:h.y-18,txt:t('laserMode'),t:1,c:'#7ee7ff'});}
   return;
  }
  if(h.kind==='sans'){
@@ -244,7 +335,7 @@ function customSkill(h,slot){
  if(h.kind==='peach'){
   const item=['daikon','potion','star'][slot];
   h.cd[key]=sk.cd*cdMul;h.held=item;
-  floats.push({x:h.x+17,y:h.y-20,txt:item==='daikon'?'舉起蘿蔔':item==='potion'?'舉起藥水':'舉起星星',t:0.8,c:'#ffd24d'});
+  floats.push({x:h.x+17,y:h.y-20,txt:item==='daikon'?t('liftDaikon'):item==='potion'?t('liftPotion'):t('liftStar'),t:0.8,c:'#ffd24d'});
   return;
  }
 }
@@ -429,10 +520,10 @@ function bossUltimate(){
  shake=Math.max(shake,14);
  floats.push({x:boss.x+boss.w/2,y:boss.y-46,txt:'ULTIMATE!',t:1.6,c:'#ffe45e'});
  if(boss.kind==='bubblun'){
-  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:'PUZZLE BOBBLE! 閃避落下的泡泡!',t:1.6,c:'#ff9d5c'});
+  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultBub'),t:1.6,c:'#ff9d5c'});
  }else{
   boss.ultDir=boss.x<WORLD/2?1:-1;boss.face=boss.ultDir;
-  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:'巨大化追逐! 快跑!',t:1.6,c:'#ff9d5c'});
+  floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultPac'),t:1.6,c:'#ff9d5c'});
  }
 }
 function updateBossUlt(dt){
@@ -457,8 +548,8 @@ function updateBossUlt(dt){
    const tgt=player&&!player.dead?player:alive[0];
    if(tgt){const dx=(tgt.x+tgt.w/2)-(boss.x+boss.w/2);
     boss.ultDir=dx>=0?1:-1;
-    boss.x+=boss.ultDir*Math.min(540,Math.abs(dx)*2.2+240)*dt;
-    boss.y+=(((tgt.y-90)+Math.sin(time*3)*24)-boss.y)*Math.min(1,dt*2.2);}
+    boss.x+=boss.ultDir*Math.min(360,Math.abs(dx)*1.5+170)*dt; // 使用者要求大招追逐速度放慢
+    boss.y+=(((tgt.y-90)+Math.sin(time*3)*24)-boss.y)*Math.min(1,dt*1.4);}
    boss.face=boss.ultDir;
    boss.x=clamp(boss.x,20,WORLD-boss.w-20);boss.y=clamp(boss.y,120,560);
    const bw=boss.w*boss.scale,bh=boss.h*boss.scale;
@@ -523,7 +614,7 @@ function update(dt){
  updatePlayer(dt);for(const a of allies)updateAI(a,dt);updateBoss(dt);
  if(boss.burnT>0){boss.burnT-=dt;boss.burnTick-=dt;
   if(boss.burnTick<=0){boss.burnTick=1;damageBoss(40,null);
-   floats.push({x:boss.x+boss.w/2,y:boss.y-24,txt:'持續傷害',t:0.6,c:'#ff9d5c'});}}
+   floats.push({x:boss.x+boss.w/2,y:boss.y-24,txt:t('dotDmg'),t:0.6,c:'#ff9d5c'});}}
  boss.debuffT=Math.max(0,(boss.debuffT||0)-dt);
  for(const f of fxs){f.t+=dt;if(f.src){f.x=f.src.x+17;f.y=f.src.y+24;}}
  fxs=fxs.filter(f=>f.t<f.life);
@@ -560,7 +651,7 @@ function update(dt){
    else if(p.kind==='peachitem'){
     if(p.item==='daikon')damageBoss(27,p.src);
     else if(p.item==='potion'){boss.debuffT=15;
-     floats.push({x:boss.x+boss.w/2,y:boss.y-20,txt:'攻擊下降',t:1,c:'#c792ff'});}
+     floats.push({x:boss.x+boss.w/2,y:boss.y-20,txt:t('atkDown'),t:1,c:'#c792ff'});}
     p.life=0;}
    else{damageBoss(p.dmg,p.src);
     if(p.kind==='dive'){boss.burnT=5;boss.burnTick=1;
@@ -569,10 +660,10 @@ function update(dt){
   if(p.kind==='peachitem'&&p.item==='potion'&&p.life>0){
    for(const t of heroes())if(t!==p.src&&!t.dead&&Math.abs(p.x-(t.x+17))<36&&Math.abs(p.y-(t.y+26))<44){
     t.hearts=Math.min(t.maxHearts,t.hearts+(t.kind==='peach'?0.5:1));
-    floats.push({x:t.x+17,y:t.y-14,txt:'回復',t:0.9,c:'#7dff8a'});p.life=0;break;}}
+    floats.push({x:t.x+17,y:t.y-14,txt:t('heal'),t:0.9,c:'#7dff8a'});p.life=0;break;}}
   else if(!p.friendly)for(const h of heroes())if(!h.dead&&Math.abs(p.x-(h.x+17))<p.r+15&&Math.abs(p.y-(h.y+26))<p.r+24){
    if(h.kind==='vaus'&&h.spinT>0){p.life=0;
-    floats.push({x:h.x+17,y:h.y-14,txt:'擋下!',t:0.6,c:'#7ee7ff'});break;}
+    floats.push({x:h.x+17,y:h.y-14,txt:t('blocked'),t:0.6,c:'#7ee7ff'});break;}
    hurtHero(h,p.dmg*bossDmgMul(),Math.sign(p.vx)*380);p.life=0;break;}
  }
  projs=projs.filter(p=>p.life>0&&p.x>-80&&p.x<WORLD+80&&p.y<H+80);
@@ -658,9 +749,9 @@ function drawSelect(){
  for(let x=0;x<W;x+=256)for(let y=0;y<640;y+=256)drawImg('City_BrickTiles',x,y,256,256);
  ctx.globalAlpha=1;
  ctx.fillStyle='#ffe45e';ctx.font='bold 44px sans-serif';ctx.textAlign='left';
- ctx.fillText('選擇角色',36,64);
+ ctx.fillText(t('selectChar'),36,64);
  ctx.fillStyle='#aab';ctx.font='18px sans-serif';
- ctx.fillText('方向鍵 / 點選選擇　Enter 開始遊戲　Stage 1 PAC-MAN → Stage 2 BUBBLUN',36,94);
+ ctx.fillText(t('selectHint'),36,94);
  CHARS.forEach((c,i)=>{
   const col=i%SEL_COLS,row=Math.floor(i/SEL_COLS);
   const x=SEL_X+col*SEL_CELL,y=SEL_Y+row*SEL_CELL;
@@ -673,30 +764,30 @@ function drawSelect(){
   ctx.fillText(c.name,x+SEL_CELL/2,y+SEL_CELL-8);
  });
  // 技能敘述面板
- const c=CHARS[selIndex],px=852,py=108,pw=392,ph=572;
+ const c=CHARS[selIndex],cl=charLoc(c),px=852,py=108,pw=392,ph=572;
  ctx.fillStyle='rgba(10,10,34,0.92)';ctx.fillRect(px,py,pw,ph);
  ctx.strokeStyle='#ffe45e';ctx.lineWidth=2;ctx.strokeRect(px,py,pw,ph);
  drawSpriteFit('char_'+c.id+'_0',px+70,py+128,120,110,false);
  ctx.textAlign='left';ctx.fillStyle='#ffe45e';ctx.font='bold 34px sans-serif';
  ctx.fillText(c.name,px+140,py+58);
  ctx.fillStyle='#9fd8ff';ctx.font='18px sans-serif';
- ctx.fillText(c.role,px+140,py+88);
+ ctx.fillText(cl.role,px+140,py+88);
  let yy=py+152;
- ctx.fillStyle='#7dff8a';ctx.font='bold 17px sans-serif';ctx.fillText('被動',px+20,yy);yy+=24;
- ctx.fillStyle='#eee';ctx.font='16px sans-serif';yy=wrapText(c.passive,px+20,yy,pw-40,21)+8;
- const rows=[['A',c.atk.name,c.atk.desc,c.atk.cd],['S',c.skills[0].name,c.skills[0].desc,c.skills[0].cd],
-  ['D',c.skills[1].name,c.skills[1].desc,c.skills[1].cd],['SPACE',c.skills[2].name,c.skills[2].desc,c.skills[2].cd]];
+ ctx.fillStyle='#7dff8a';ctx.font='bold 17px sans-serif';ctx.fillText(t('passive'),px+20,yy);yy+=24;
+ ctx.fillStyle='#eee';ctx.font='16px sans-serif';yy=wrapText(cl.passive,px+20,yy,pw-40,21)+8;
+ const rows=[['A',cl.atkName,cl.atkDesc,c.atk.cd],['S',cl.skills[0][0],cl.skills[0][1],c.skills[0].cd],
+  ['D',cl.skills[1][0],cl.skills[1][1],c.skills[1].cd],['SPACE',cl.skills[2][0],cl.skills[2][1],c.skills[2].cd]];
  for(const r of rows){
   ctx.fillStyle='#223';ctx.fillRect(px+20,yy-17,58,24);
   ctx.strokeStyle='#ffe45e';ctx.lineWidth=1;ctx.strokeRect(px+20,yy-17,58,24);
   ctx.fillStyle='#ffe45e';ctx.font='bold 14px sans-serif';ctx.textAlign='center';
   ctx.fillText(r[0],px+49,yy);ctx.textAlign='left';
   ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';
-  ctx.fillText(r[1]+'　冷卻 '+r[3]+' 秒',px+90,yy);yy+=24;
+  ctx.fillText(r[1]+'　'+t('cooldown')+' '+r[3]+' '+t('sec'),px+90,yy);yy+=24;
   ctx.fillStyle='#ccd';ctx.font='15px sans-serif';yy=wrapText(r[2],px+90,yy,pw-112,20)+10;
  }
  ctx.fillStyle='#ffe45e';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
- ctx.fillText('按 Enter 或「開始遊戲」出發',px+pw/2,py+ph-18);
+ ctx.fillText(t('pressEnter'),px+pw/2,py+ph-18);
 }
 function draw(){
  if(state==='select'){drawSelect();return;}
@@ -758,7 +849,7 @@ function draw(){
  }
  if(player)for(const h of heroes()){
   if(h.dead){ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.textAlign='center';
-   ctx.fillText('復活 '+Math.ceil(h.revive),h.x+17,h.y+30);continue;}
+   ctx.fillText(t('revive')+Math.ceil(h.revive),h.x+17,h.y+30);continue;}
   if(h.invuln>0&&Math.floor(time*16)%2===0)ctx.globalAlpha=0.4;
   const esc=h.enlargeT>0?1.7:1;
   drawSpriteFit(heroSprite(h),h.x+17,h.y+h.h+4,80*esc,64*esc,h.face<0);
@@ -768,9 +859,9 @@ function draw(){
   if(h.spinT>0){ctx.strokeStyle='#7ee7ff';ctx.lineWidth=5;ctx.beginPath();
    ctx.arc(h.x+17,h.y+26,52,time*18,time*18+4.2);ctx.stroke();}
   if(h.magnetT>0){ctx.fillStyle='#ff6b81';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
-   ctx.fillText('磁力 '+h.magnetT.toFixed(0),h.x+17,h.y-30);}
+   ctx.fillText(t('magnet')+h.magnetT.toFixed(0),h.x+17,h.y-30);}
   if(h.laserT>0){ctx.fillStyle='#7ee7ff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
-   ctx.fillText('雷射 '+h.laserT.toFixed(0),h.x+17,h.y-30);}
+   ctx.fillText(t('laser')+h.laserT.toFixed(0),h.x+17,h.y-30);}
   ctx.globalAlpha=1;
   if(h.shield>0){ctx.strokeStyle='#7ee7ff';ctx.lineWidth=3;ctx.beginPath();
    ctx.arc(h.x+17,h.y+26,42,0,7);ctx.stroke();}
@@ -782,9 +873,9 @@ function draw(){
  for(const f of floats){ctx.fillStyle=f.c;ctx.fillText(f.txt,f.x,f.y);}
  ctx.restore();
  drawUI();
- if(state==='title')overlay('BOOM','Stage 1 PAC-MAN → Stage 2 BUBBLUN\n26 名角色・單人＋AI隊友\n按 Enter 選擇角色');
- if(state==='win')overlay('STAGE CLEAR!','用時 '+time.toFixed(1)+' 秒　金幣 '+coins+(stage===1?'\n下方商店強化後按 Enter 前往 Stage 2 — BUBBLUN':'\n下方商店強化後按 Enter 再戰（Boss 變強）'));
- if(state==='lose')overlay('GAME OVER','撐了 '+time.toFixed(1)+' 秒\n按 Enter 重新開始');
+ if(state==='title')overlay('BOOM',t('titleSub'));
+ if(state==='win')overlay('STAGE CLEAR!',t('clearTime')+time.toFixed(1)+' '+t('sec')+'　'+t('coins')+coins+(stage===1?t('clearStage1'):t('clearStage2')));
+ if(state==='lose')overlay('GAME OVER',t('survived')+time.toFixed(1)+' '+t('sec')+t('pressRestart'));
 }
 function overlay(t,sub){
  ctx.fillStyle='rgba(0,0,10,0.72)';ctx.fillRect(0,0,W,H);
@@ -800,17 +891,17 @@ function drawUI(){
   ctx.globalAlpha=i<Math.floor(player.hearts)?1:(i<player.hearts?0.55:0.18);
   drawImg('HeartBullet',16+i*34,H-52,30,28);}
  ctx.globalAlpha=1;
- const pd=player.def;
+ const pd=player.def,pl=charLoc(pd);
  const ICONS={link:['BTNAttackIcon','BTNHookShotIcon','BTNBombIcon','BTNShieldIcon'],
   rockman:['icon_rock_atk','icon_rock_s','icon_rock_d','icon_rock_sp'],
   vaus:['icon_vaus_atk','icon_vaus_s','icon_vaus_d','icon_vaus_sp'],
   sans:['icon_sans_atk','icon_sans_s','icon_sans_d','icon_sans_sp'],
   peach:['icon_peach_atk','icon_peach_s','icon_peach_d','icon_peach_sp']};
  const ic=ICONS[player.kind]||['BTNAttackIcon',null,null,null];
- const skills=[[ic[0],'A',player.cd.a,pd.atk.cd,pd.atk.name],
-  [ic[1],'S',player.cd.s,pd.skills[0].cd,pd.skills[0].name],
-  [ic[2],'D',player.cd.d,pd.skills[1].cd,pd.skills[1].name],
-  [ic[3],'SP',player.cd.sp,pd.skills[2].cd,pd.skills[2].name]];
+ const skills=[[ic[0],'A',player.cd.a,pd.atk.cd,pl.atkName],
+  [ic[1],'S',player.cd.s,pd.skills[0].cd,pl.skills[0][0]],
+  [ic[2],'D',player.cd.d,pd.skills[1].cd,pl.skills[1][0]],
+  [ic[3],'SP',player.cd.sp,pd.skills[2].cd,pl.skills[2][0]]];
  skills.forEach((s,i)=>{
   const x=330+i*76;
   if(s[0])drawImg(s[0],x,H-58,52,52);
@@ -826,7 +917,7 @@ function drawUI(){
   ctx.fillText(s[1],x+26,H-62+14);
  });
  ctx.fillStyle='#fff';ctx.font='18px sans-serif';ctx.textAlign='left';
- ctx.fillText('金幣 '+coins+'　Stage '+stage+'　Round '+round,680,H-26);
+ ctx.fillText(t('coins')+coins+'　Stage '+stage+'　Round '+round,680,H-26);
  // Boss 血條
  if(boss&&(state==='play'||state==='win')){
   ctx.fillStyle='#222';ctx.fillRect(240,18,800,30);
@@ -844,11 +935,12 @@ function drawUI(){
  }
 }
 function showShop(){
+ shopShown=true;
  const el=document.getElementById('shop');
- el.innerHTML='<div>商店（金幣 '+coins+'，每項 60）：</div>'+
- '<button onclick="buy(1)">傷害 +10%</button>'+
- '<button onclick="buy(2)">體力 +1 心</button>'+
- '<button onclick="buy(3)">冷卻 -5%</button>';
+ el.innerHTML='<div>'+t('shopTitle')+coins+t('shopEach')+'</div>'+
+ '<button onclick="buy(1)">'+t('shopDmg')+'</button>'+
+ '<button onclick="buy(2)">'+t('shopHp')+'</button>'+
+ '<button onclick="buy(3)">'+t('shopCd')+'</button>';
 }
 function buy(n){
  if(coins<60)return;coins-=60;
@@ -865,5 +957,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get stage(){return stage},keys};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get stage(){return stage},keys};
 </script></body></html>
