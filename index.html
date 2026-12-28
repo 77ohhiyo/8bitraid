@@ -702,6 +702,7 @@ function predictAttackFx(h,inp){
 // 客端本機預測:自己角色立即移動/跳躍/攻擊動畫,不等房主往返
 function predictOwn(dt){
  const h=player;if(!h||h.dead||state!=='play')return;
+ if(h.hidden){h.vx=0;h.vy=0;return;}
  const inp=localInput();
  const press={s:net.press.s>net.predPress.s,d:net.press.d>net.predPress.d,sp:net.press.sp>net.predPress.sp};
  net.predPress={s:net.press.s,d:net.press.d,sp:net.press.sp};
@@ -716,7 +717,8 @@ function predictOwn(dt){
  if(h.slideT>0){h.slideT-=dt;h.vx=h.face*620;}
  else if(!(h.hookT>0)){h.vx=(R?spd:0)-(L?spd:0);if(R)h.face=1;if(L)h.face=-1;}
  if(h.hookT>0)h.hookT-=dt;
- if(U&&!h.jumpHeld){
+ const nearCrev=!h.hidden&&crevasses.some(c=>Math.abs(h.x+17-c.x)<115&&Math.abs(h.y+h.h-c.y)<130);
+ if(U&&!h.jumpHeld&&!nearCrev){
   if(h.onGround){
    if(D&&h.kind==='rockman'){h.slideT=0.55;h.invuln=Math.max(h.invuln,0.3);}
    else if(D&&h.kind==='vaus'){h.vy=-1250;h.vx=h.face*520;h.onGround=false;h.jumps=1;}
@@ -811,7 +813,7 @@ let dmgMul=1,cdMul=1,bonusHearts=0;
 const startBtn=document.getElementById('startBtn');
 function setState(st){state=st;startBtn.textContent=st==='title'?t('selectChar'):st==='select'?(net.mode==='guest'?(net.ready?t('readyDone'):t('ready')):t('startGame')):st==='win'?(stage===1?t('goStage2'):stage===2?t('goStage3'):stage===3?t('goStage4'):t('rematch')):st==='lose'?t('rematch'):t('startGame');}
 function gotoSelect(){setState('select');}
-addEventListener('keydown',e=>{unlockAudio();if(!e.repeat){const k=e.key.toLowerCase();if(k==='s')net.press.s++;else if(k==='d')net.press.d++;else if(e.key===' ')net.press.sp++;if(net.mode==='guest')sendInput(true);}if(e.key.toLowerCase()==='m'&&!e.repeat)toggleMute();keys[e.key.toLowerCase()]=true;keys[e.key]=true;keys[e.code]=true;
+addEventListener('keydown',e=>{unlockAudio();if(!e.repeat){const k=e.key.toLowerCase();if(k==='s')net.press.s++;else if(k==='d'){net.press.d++;net.press.dn=(keys['ArrowDown']?1:0);}else if(e.key===' ')net.press.sp++;if(net.mode==='guest')sendInput(true);}if(e.key.toLowerCase()==='m'&&!e.repeat)toggleMute();keys[e.key.toLowerCase()]=true;keys[e.key]=true;keys[e.code]=true;
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
  if(e.repeat)return;
  if(state==='title'&&e.key==='Enter')gotoSelect();
@@ -1343,7 +1345,8 @@ function updateHero(h,dt,inp,press){
   if(Math.floor(time*20)%2===0)addFx(['fx_sliding1','fx_sliding2','fx_sliding3'],h.x+17-h.face*24,h.y+44,52,52,0.18,{flip:h.face<0});}
  if(h.hookT>0)h.hookT-=dt;
  else{h.vx=(R?spd:0)-(L?spd:0);if(R)h.face=1;if(L)h.face=-1;}
- if(U&&!h.jumpHeld){
+ const nearCrev=!h.hidden&&crevasses.some(c=>Math.abs(h.x+17-c.x)<115&&Math.abs(h.y+h.h-c.y)<130);
+ if(U&&!h.jumpHeld&&!nearCrev){
   if(h.onGround){
    if(D&&h.kind==='rockman'){h.slideT=0.55;h.invuln=Math.max(h.invuln,0.3);}
    else if(D&&h.kind==='vaus'){h.vy=-1250;h.vx=h.face*520;h.onGround=false;h.jumps=1;}
@@ -1392,6 +1395,20 @@ function updatePlayer(dt){
 function updateAI(h,dt){
  if(h.dead){h.revive-=dt;if(h.revive<=0){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.x=player.x+60;h.y=player.y-80;h.invuln=2;}return;}
  h.aiT-=dt;
+ h.input={l:0,r:0,u:0,dn:0,a:0};
+ const crev=crevasses.find(c=>c.t>1);
+ const wantHide=crev&&(h.hidden?((boss.ultT>0)||h.hearts<=2):(boss.ultT>0||h.hearts<=2||warns.length>2));
+ if(h.hidden){
+  if(!wantHide){h.input.u=h.crevUpHeld?0:1;}
+  h.vx=0;h.vy=0;physics(h,dt);return;
+ }
+ if(wantHide&&crev){
+  const dx=crev.x-(h.x+17);
+  if(Math.abs(dx)>24){h.vx=Math.sign(dx)*360;h.face=Math.sign(dx);}
+  else{h.vx=0;h.input.u=1;}
+  if(h.y+h.h<crev.y-120&&h.onGround)h.vy=-980;
+  physics(h,dt);return;
+ }
  // 躲警告區
  let danger=null;
  for(const w of warns)if(Math.abs(h.x+w.w/2-(w.x+w.w/2))<w.w/2+50&&h.y+h.h>w.y-40)danger=w;
@@ -1417,7 +1434,9 @@ function updateAI(h,dt){
   for(let i=0;i<3;i++){const t=h.def.skills[i].type;
    if((t==='dash'||t==='teleport'||t==='shield')&&h.cd[['s','d','sp'][i]]<=0){useSkill(h,i);break;}}
  }else if(h.aiSkillT<=0){h.aiSkillT=3.5+Math.random()*3.5;
-  useSkill(h,Math.floor(Math.random()*3));}
+  const si=Math.floor(Math.random()*3);
+  if(h.kind==='penta'&&si===1)h.input.dn=Math.random()<0.5?1:0;
+  useSkill(h,si);}
  physics(h,dt);
 }
 function bubblunAttack(){
@@ -1770,7 +1789,7 @@ function update(dt){
    for(const h of heroes())if(h!==player){
     if(h.control==='ai')updateAI(h,dt);
     else{const ri=net.remote[h.slot]||{held:0,press:{s:0,d:0,sp:0}};
-     const inp={l:ri.held&1?1:0,r:ri.held&2?1:0,u:ri.held&4?1:0,dn:ri.held&8?1:0,a:ri.held&16?1:0,s:ri.held&32?1:0};
+     const inp={l:ri.held&1?1:0,r:ri.held&2?1:0,u:ri.held&4?1:0,dn:(ri.held&8)||(ri.press.d>h.pressSeen.d&&ri.press.dn)?1:0,a:ri.held&16?1:0,s:ri.held&32?1:0};
      const press={s:ri.press.s>h.pressSeen.s,d:ri.press.d>h.pressSeen.d,sp:ri.press.sp>h.pressSeen.sp};
      h.pressSeen={s:ri.press.s,d:ri.press.d,sp:ri.press.sp};
      updateHero(h,dt,inp,press);}}
@@ -1926,13 +1945,17 @@ function update(dt){
  for(const cr of crevasses)cr.t-=dt;
  for(const h of heroes()){
   const up=h.input&&h.input.u;
-  if(up&&!h.crevUpHeld&&!h.dead){
-   if(h.hidden){h.hidden=false;h.vy=-720;h.invuln=Math.max(h.invuln,0.6);playSE('jump',0.4);}
-   else{const cr=crevasses.find(c=>Math.abs(h.x+17-c.x)<80&&Math.abs(h.y+h.h-c.y)<90);
-    if(cr){h.hidden=true;h.x=cr.x-17;h.y=cr.y-h.h;h.vx=0;h.vy=0;playSE('pentaseal',0.45);}}
+  h.crevCd=Math.max(0,(h.crevCd||0)-dt);
+  if(!h.dead&&h.hidden){
+   const gone=!h.hiddenIn||h.hiddenIn.t<=0;
+   if(gone||(up&&!h.crevUpHeld)){h.hidden=false;h.hiddenIn=null;h.crevCd=0.8;h.vy=-720;h.onGround=false;h.invuln=Math.max(h.invuln,0.6);playSE('jump',0.4);}
+   else{h.x=h.hiddenIn.x-17;h.y=h.hiddenIn.y-h.h;h.vx=0;h.vy=0;}
+  }else if(!h.dead&&up&&h.crevCd<=0){
+   const cr=crevasses.find(c=>c.t>0&&Math.abs(h.x+17-c.x)<115&&Math.abs(h.y+h.h-c.y)<130);
+   if(cr){h.hidden=true;h.hiddenIn=cr;h.x=cr.x-17;h.y=cr.y-h.h;h.vx=0;h.vy=0;playSE('pentaseal',0.45);
+    floats.push({x:cr.x,y:cr.y-70,txt:t('pentaHide'),t:0.8,c:'#7ee7ff'});}
   }
   h.crevUpHeld=!!up;
-  if(h.hidden&&!crevasses.length){h.hidden=false;h.vy=-720;}
  }
  crevasses=crevasses.filter(cr=>cr.t>0);
  for(const pk of pickups){pk.y+=pk.vy*dt;pk.t-=dt;
