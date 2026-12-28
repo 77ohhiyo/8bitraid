@@ -190,7 +190,8 @@ const FIREBASE_CONFIG={
 };
 const net={mode:'single',code:null,slot:0,ready:false,roster:null,stage:1,startSeq:0,
  remote:{},players:{},db:null,myId:'p'+Math.random().toString(36).slice(2,10),
- lastSnap:0,lastInput:0,lastHeld:-1,press:{s:0,d:0,sp:0},snapSeq:0,lastSel:-1,hostOnline:true};
+ lastSnap:0,lastInput:0,lastHeld:-1,press:{s:0,d:0,sp:0},snapSeq:0,lastSel:-1,hostOnline:true,
+ snapBuf:[],lastSeq:0,entSeq:0,predPress:{s:0,d:0,sp:0}};
 function netStatus(txt){const el=document.getElementById('netStatus');if(el)el.textContent=txt||'';}
 function fbInit(){
  try{
@@ -351,10 +352,10 @@ function serializeSnapshot(){
    magnetT:+h.magnetT.toFixed(2),counterT:+h.counterT.toFixed(2),stack:h.stack,superT:+h.superT.toFixed(2),
    boostT:+h.boostT.toFixed(2),windT:+h.windT.toFixed(2),morph:h.morph,form:h.form,whirlT:+(h.whirlT||0).toFixed(2)})),
   boss:boss?{x:Math.round(boss.x),y:Math.round(boss.y),w:boss.w,h:boss.h,hp:Math.round(boss.hp),maxhp:boss.maxhp,
-   kind:boss.kind,name:boss.name,face:boss.face,mp:Math.round(boss.mp),ultT:+boss.ultT.toFixed(2),
+   kind:boss.kind,name:boss.name,face:boss.face,vx:Math.round(boss.vx||0),vy:Math.round(boss.vy||0),mp:Math.round(boss.mp),ultT:+boss.ultT.toFixed(2),
    scale:boss.scale,powerUp:boss.powerUp,rotA:boss.rotA||0,rotT:boss.rotT||0,safeX:boss.safeX||0,safeW:boss.safeW||0,
    freezeT:+(boss.freezeT||0).toFixed(2),submerged:!!boss.submerged,bossState:boss.state}:null,
-  projs:projs.slice(0,90).map(p=>({x:Math.round(p.x),y:Math.round(p.y),vx:Math.round(p.vx),vy:Math.round(p.vy),
+  projs:projs.slice(0,70).map(p=>({id:p.id||(p.id=++net.entSeq),x:Math.round(p.x),y:Math.round(p.y),vx:Math.round(p.vx),vy:Math.round(p.vy),
    r:p.r,dmg:p.dmg,friendly:p.friendly,kind:p.kind,img:p.img||null,frames:p.frames||null,life:+p.life.toFixed(2),
    rot:p.rot||0,spin:p.spin||0,color:p.color||null,grav:p.grav||0,pw:p.pw||36,ph:p.ph||36,
    ghost:!!p.ghost,pellet:!!p.pellet,item:p.item||null,srcIdx:p.src?hi(p.src):-1,
@@ -366,13 +367,13 @@ function serializeSnapshot(){
   pickups:pickups.map(p=>({x:p.x,y:p.y,vy:p.vy,t:+p.t.toFixed(2),heal:p.heal})),
   portals:portals.map(p=>({x1:p.x1,y1:p.y1,x2:p.x2,y2:p.y2,t:+p.t.toFixed(2)})),
   slashes:slashes.map(sl=>({srcIdx:hi(sl.src),face:sl.face,t:+sl.t.toFixed(2),life:sl.life,color:sl.color||null})),
-  fxs:fxs.slice(0,30).map(f=>({frames:f.frames,x:Math.round(f.x),y:Math.round(f.y),w:f.w,h:f.h,t:+f.t.toFixed(2),life:f.life,flip:!!f.flip,rot:f.rot||0,spin:f.spin||0,srcIdx:f.src?hi(f.src):-1})),
-  floats:floats.slice(-14).map(f=>({x:Math.round(f.x),y:Math.round(f.y),txt:f.txt,t:+f.t.toFixed(2),c:f.c}))};
+  fxs:fxs.slice(0,24).map(f=>({id:f.id||(f.id=++net.entSeq),frames:f.frames,x:Math.round(f.x),y:Math.round(f.y),w:f.w,h:f.h,t:+f.t.toFixed(2),life:f.life,flip:!!f.flip,rot:f.rot||0,spin:f.spin||0,srcIdx:f.src?hi(f.src):-1})),
+  floats:floats.slice(-10).map(f=>({x:Math.round(f.x),y:Math.round(f.y),txt:f.txt,t:+f.t.toFixed(2),c:f.c}))};
 }
 function pushSnapshot(force){
  if(net.mode!=='host'||!net.db||!slotHeroes.length)return;
  const now=performance.now();
- const interval=state==='play'?66:500;
+ const interval=state==='play'?50:500; // 快照20Hz
  if(!force&&now-net.lastSnap<interval)return;
  net.lastSnap=now;
  try{roomRef().child('state').set(serializeSnapshot());}catch(e){}
@@ -380,45 +381,128 @@ function pushSnapshot(force){
 function asArray(v){if(!v)return[];return Array.isArray(v)?v:Object.keys(v).sort((a,b)=>a-b).map(k=>v[k]);}
 function applySnapshot(st){
  if(net.mode!=='guest')return;
+ if(st.seq&&st.seq<=net.lastSeq)return; // 丟棄遲到/亂序快照
+ if(st.seq)net.lastSeq=st.seq;
  if(st.state==='play'&&state!=='play'&&slotHeroes.length!==3)return;
+ // 插值緩衝:保存最近快照,guestTick依時間插值/外推,不依賴到達節奏
+ const nowMs=performance.now();
+ if(st.state!==state&&st.state==='play')net.snapBuf=[];
+ net.snapBuf.push({at:nowMs,st});
+ while(net.snapBuf.length>12||(net.snapBuf.length>2&&nowMs-net.snapBuf[0].at>1200))net.snapBuf.shift();
  stage=st.stage;round=st.round;coins=st.coins;dmgMul=st.dmgMul;cdMul=st.cdMul;bonusHearts=st.bonusHearts;
- time=st.time;
+ if(Math.abs(time-st.time)>1)time=st.time;
  const hs=asArray(st.heroes);
  if(hs.length===3){
   if(slotHeroes.length!==3||slotHeroes.some((h,i)=>h.kind!==hs[i].kind)){
-   slotHeroes=hs.map((sh,i)=>{const h=makeHero(sh.kind,sh.x,i===net.slot);h.slot=i;return h;});
+   slotHeroes=hs.map((sh,i)=>{const h=makeHero(sh.kind,sh.x,i===net.slot);h.slot=i;h.x=sh.x;h.y=sh.y;return h;});
   }
   player=slotHeroes[net.slot];allies=slotHeroes.filter((h,i)=>i!==net.slot);
   hs.forEach((sh,i)=>{const h=slotHeroes[i];
-   h.tx=sh.x;h.ty=sh.y;h.vx=sh.vx;h.vy=sh.vy;h.face=sh.face;h.hearts=sh.hearts;h.maxHearts=sh.maxHearts;
+   h.tx=sh.x;h.ty=sh.y;h.face=sh.face;h.hearts=sh.hearts;h.maxHearts=sh.maxHearts;
    h.invuln=sh.invuln;h.shield=sh.shield;h.dead=sh.dead;h.revive=sh.revive;h.cd=sh.cd;
-   h.anim=sh.anim;h.atkAnim=sh.atkAnim;h.held=sh.held;h.starT=sh.starT;h.spinT=sh.spinT;
+   h.anim=sh.anim;h.held=sh.held;h.starT=sh.starT;h.spinT=sh.spinT;
    h.enlargeT=sh.enlargeT;h.laserT=sh.laserT;h.magnetT=sh.magnetT;h.counterT=sh.counterT;
    h.stack=sh.stack;h.superT=sh.superT;h.boostT=sh.boostT;h.windT=sh.windT;h.morph=sh.morph;
    h.form=sh.form;h.whirlT=sh.whirlT;h.control=sh.control;
-   if(Math.abs(h.x-sh.x)>260||Math.abs(h.y-sh.y)>260){h.x=sh.x;h.y=sh.y;}
+   if(i===net.slot){ // 自己:只存權威位置供平滑校正,移動由本機預測
+    h.sx=sh.x;h.sy=sh.y;h.svx=sh.vx;h.svy=sh.vy;
+    if(Math.abs(h.x-sh.x)>300||Math.abs(h.y-sh.y)>300){h.x=sh.x;h.y=sh.y;}
+   }else{h.vx=sh.vx;h.vy=sh.vy;h.atkAnim=sh.atkAnim;}
   });
  }
  if(st.boss){
-  if(!boss||boss.kind!==st.boss.kind)boss=Object.assign({vx:0,vy:0,flash:0,atkT:2,mpBanT:0,ultPhase:0,ultDir:1,groundY:500,burnT:0,debuffT:0},st.boss);
-  else{boss.tx=st.boss.x;boss.ty=st.boss.y;
+  if(!boss||boss.kind!==st.boss.kind){boss=Object.assign({vx:0,vy:0,flash:0,atkT:2,mpBanT:0,ultPhase:0,ultDir:1,groundY:500,burnT:0,debuffT:0},st.boss);boss.tx=st.boss.x;boss.ty=st.boss.y;}
+  else{boss.tx=st.boss.x;boss.ty=st.boss.y;boss.vx=st.boss.vx||0;boss.vy=st.boss.vy||0;
    Object.assign(boss,{hp:st.boss.hp,maxhp:st.boss.maxhp,face:st.boss.face,mp:st.boss.mp,ultT:st.boss.ultT,
     scale:st.boss.scale,powerUp:st.boss.powerUp,rotA:st.boss.rotA,rotT:st.boss.rotT,safeX:st.boss.safeX,
     safeW:st.boss.safeW,freezeT:st.boss.freezeT,submerged:st.boss.submerged,state:st.boss.bossState,w:st.boss.w,h:st.boss.h});
-   if(Math.abs(boss.x-st.boss.x)>300){boss.x=st.boss.x;boss.y=st.boss.y;}}
+   if(Math.abs(boss.x-st.boss.x)>340){boss.x=st.boss.x;boss.y=st.boss.y;}}
  }
  const heroAt=i=>i>=0?slotHeroes[i]:null;
- projs=asArray(st.projs).map(p=>Object.assign({},p,{frames:p.frames?asArray(p.frames):null,src:heroAt(p.srcIdx),target:heroAt(p.targetIdx)}));
+ // 投射物/特效以id重用物件,不每份快照重建;目標位置外推校正,不瞬移
+ const oldProjs={};for(const p of projs)if(p.id)oldProjs[p.id]=p;
+ projs=asArray(st.projs).map(sp=>{
+  let p=sp.id?oldProjs[sp.id]:null;
+  const frames=sp.frames?asArray(sp.frames):null;
+  if(!p){p=Object.assign({},sp,{frames,src:heroAt(sp.srcIdx),target:heroAt(sp.targetIdx)});
+   p.tx=sp.x+sp.vx*0.08;p.ty=sp.y+sp.vy*0.08;p.x=p.tx;p.y=p.ty;return p;}
+  Object.assign(p,sp,{frames,src:heroAt(sp.srcIdx),target:heroAt(sp.targetIdx)});
+  p.tx=sp.x+sp.vx*0.08;p.ty=sp.y+sp.vy*0.08;
+  if(Math.abs(p.x-p.tx)>240||Math.abs(p.y-p.ty)>240){p.x=p.tx;p.y=p.ty;}
+  return p;});
+ const oldFxs={};for(const f of fxs)if(f.id)oldFxs[f.id]=f;
+ fxs=asArray(st.fxs).map(sf=>{
+  let f=sf.id?oldFxs[sf.id]:null;
+  if(!f)return Object.assign({},sf,{frames:asArray(sf.frames),src:heroAt(sf.srcIdx)});
+  const keepT=Math.max(f.t,sf.t);
+  Object.assign(f,sf,{frames:asArray(sf.frames),src:heroAt(sf.srcIdx)});f.t=keepT;return f;});
  bombs=asArray(st.bombs).map(b=>Object.assign({},b,{src:heroAt(b.srcIdx)}));
  warns=asArray(st.warns);beams=asArray(st.beams);pipes=asArray(st.pipes);
  pickups=asArray(st.pickups);portals=asArray(st.portals);
  slashes=asArray(st.slashes).map(sl=>Object.assign({},sl,{src:heroAt(sl.srcIdx)})).filter(sl=>sl.src);
- fxs=asArray(st.fxs).map(f=>Object.assign({},f,{frames:asArray(f.frames),src:heroAt(f.srcIdx)}));
  floats=asArray(st.floats);
  if(st.state!==state){setState(st.state);
   if(st.state==='win')showShop();
   if(st.state==='play'){document.getElementById('shop').innerHTML='';playBGM(stage);}
   if(st.state==='win'||st.state==='lose')stopBGM();}
+}
+// 插值取樣:renderAt落在兩份快照之間線性插值;超出最新快照以速度外推(上限0.3秒)
+function snapSample(pick,renderAt){
+ const buf=net.snapBuf;if(!buf.length)return null;
+ const first=pick(buf[0].st);if(!first)return null;
+ if(renderAt<=buf[0].at)return{x:first.x,y:first.y};
+ for(let i=0;i<buf.length-1;i++){
+  const a=buf[i],b=buf[i+1];
+  if(renderAt>=a.at&&renderAt<=b.at){
+   const pa=pick(a.st),pb=pick(b.st);if(!pa||!pb)return null;
+   const al=b.at>a.at?(renderAt-a.at)/(b.at-a.at):1;
+   return{x:pa.x+(pb.x-pa.x)*al,y:pa.y+(pb.y-pa.y)*al};}
+ }
+ const last=buf[buf.length-1],pl=pick(last.st);if(!pl)return null;
+ const age=Math.min(0.3,Math.max(0,(renderAt-last.at)/1000));
+ return{x:pl.x+(pl.vx||0)*age,y:pl.y+(pl.vy||0)*age};
+}
+// 客端本機預測:自己角色立即移動/跳躍/攻擊動畫,不等房主往返
+function predictOwn(dt){
+ const h=player;if(!h||h.dead||state!=='play')return;
+ const inp=localInput();
+ const press={s:net.press.s>net.predPress.s,d:net.press.d>net.predPress.d,sp:net.press.sp>net.predPress.sp};
+ net.predPress={s:net.press.s,d:net.press.d,sp:net.press.sp};
+ const L=inp.l,R=inp.r,U=inp.u,D=inp.dn;
+ let spd=h.kind==='sonic'?(h.superT>0?520:430):h.kind==='yoshi'?400:340;
+ if(h.morph)spd=430;
+ if(h.boostT>0)spd=620;if(h.windT>0)spd*=1.25;if(h.starT>0&&h.kind==='mario')spd=500;
+ if(h.spinT>0)spd=470;
+ if(h.held==='star')spd=430;
+ if(boss&&boss.kind==='pacman'&&boss.ultT>0)spd*=1.45;
+ if(h.slideT>0){h.slideT-=dt;h.vx=h.face*620;}
+ else if(!(h.hookT>0)){h.vx=(R?spd:0)-(L?spd:0);if(R)h.face=1;if(L)h.face=-1;}
+ if(h.hookT>0)h.hookT-=dt;
+ if(U&&!h.jumpHeld){
+  if(h.onGround){
+   if(D&&h.kind==='rockman'){h.slideT=0.55;h.invuln=Math.max(h.invuln,0.3);}
+   else if(D&&h.kind==='vaus'){h.vy=-1250;h.vx=h.face*520;h.onGround=false;h.jumps=1;}
+   else{h.vy=h.kind==='mario'?-1120:-980;h.onGround=false;h.jumps=1;playSE('jump',0.3);}
+  }
+  else if(h.kind==='zero'&&h.jumps<2){h.vy=-900;h.jumps=2;}
+  else if(h.kind==='vaus'){h.hover=!h.hover;}
+ }
+ h.jumpHeld=!!U;
+ if(h.hover&&h.kind==='vaus'&&!h.onGround)h.vy=Math.min(h.vy,60);
+ if(h.flyT>0)h.vy=(D?340:0)-(U?340:0);
+ if((h.kind==='peach'||h.kind==='yoshi')&&U&&!h.onGround&&h.vy>0)h.vy=Math.min(h.vy,240);
+ else if(D&&!h.onGround&&!(h.flyT>0))h.vy=Math.max(h.vy,h.kind==='penta'?520:1100);
+ if(inp.a&&h.cd.a<=0)h.atkAnim=Math.max(h.atkAnim,0.22);
+ if(press.s||press.d||press.sp)h.atkAnim=Math.max(h.atkAnim,0.3);
+ physics(h,dt);
+ // 平滑校正:權威位置外推0.12秒後,誤差>70px才緩拉回,不瞬移、不橡皮筋
+ if(h.sx!==undefined){
+  const ex=(h.sx+(h.svx||0)*0.12)-h.x,ey=(h.sy+(h.svy||0)*0.12)-h.y;
+  const dist=Math.hypot(ex,ey);
+  if(dist>300){h.x=h.sx;h.y=h.sy;}
+  else if(dist>70){const k=Math.min(1,dt*5);h.x+=ex*k;h.y+=ey*k;}
+  h.x=clamp(h.x,10,WORLD-h.w-10);
+ }
 }
 function sendInput(force){
  if(net.mode!=='guest'||!net.db)return;
@@ -426,21 +510,44 @@ function sendInput(force){
  const held=(inp.l?1:0)|(inp.r?2:0)|(inp.u?4:0)|(inp.dn?8:0)|(inp.a?16:0)
   |((keys['s']||keys['KeyS'])?32:0)|((keys['d']||keys['KeyD'])?64:0)|((keys[' ']||keys['Space'])?128:0);
  const now=performance.now();
- if(!force&&held===net.lastHeld&&now-net.lastInput<250)return;
- if(now-net.lastInput<33&&!force)return;
+ if(!force&&held===net.lastHeld&&now-net.lastInput<50)return; // 輸入20Hz心跳,變更即送
+ if(now-net.lastInput<16&&!force)return;
  net.lastHeld=held;net.lastInput=now;
- try{roomRef().child('inputs/p'+net.slot).set({held,press:net.press,ts:Date.now()});}catch(e){}
+ try{roomRef().child('inputs/p'+net.slot).set({held,press:net.press});}catch(e){}
 }
 function guestTick(dt){
- // 插值渲染:英雄/Boss朝快照位置lerp,投射物外推,計時器遞減
- for(const h of slotHeroes){
-  if(h.tx!==undefined){h.x+=(h.tx-h.x)*Math.min(1,dt*14);h.y+=(h.ty-h.y)*Math.min(1,dt*14);}
+ // 客端每幀自行推進:自己預測、他人/Boss插值緩衝(渲染延遲80ms)、投射物外推
+ // 畫面更新不依賴快照到達;快照抖動/遲到由插值+外推吸收
+ time+=dt;
+ const renderAt=performance.now()-80;
+ predictOwn(dt);
+ slotHeroes.forEach((h,i)=>{
+  if(i!==net.slot&&!h.dead){
+   const pos=snapSample(st=>asArray(st.heroes)[i],renderAt);
+   if(pos){h.x=pos.x;h.y=pos.y;}
+   else if(h.tx!==undefined){h.x+=(h.tx-h.x)*Math.min(1,dt*14);h.y+=(h.ty-h.y)*Math.min(1,dt*14);}
+  }
   for(const k in h.cd)h.cd[k]=Math.max(0,h.cd[k]-dt);
   h.invuln=Math.max(0,h.invuln-dt);h.shield=Math.max(0,h.shield-dt);
+  h.starT=Math.max(0,(h.starT||0)-dt);h.spinT=Math.max(0,(h.spinT||0)-dt);
+  h.enlargeT=Math.max(0,(h.enlargeT||0)-dt);h.laserT=Math.max(0,(h.laserT||0)-dt);
+  h.counterT=Math.max(0,(h.counterT||0)-dt);h.superT=Math.max(0,(h.superT||0)-dt);
+  h.boostT=Math.max(0,(h.boostT||0)-dt);h.windT=Math.max(0,(h.windT||0)-dt);
+  h.whirlT=Math.max(0,(h.whirlT||0)-dt);h.flyT=Math.max(0,(h.flyT||0)-dt);
   h.atkAnim=Math.max(0,h.atkAnim-dt);h.anim+=dt*(Math.abs(h.vx)>20?10:3);
+  if(h.dead)h.revive=Math.max(0,h.revive-dt);
+ });
+ if(boss){
+  const pos=snapSample(st=>st.boss,renderAt);
+  if(pos){boss.x=pos.x;boss.y=pos.y;}
+  else if(boss.tx!==undefined){boss.x+=(boss.tx-boss.x)*Math.min(1,dt*14);boss.y+=(boss.ty-boss.y)*Math.min(1,dt*14);}
  }
- if(boss&&boss.tx!==undefined){boss.x+=(boss.tx-boss.x)*Math.min(1,dt*14);boss.y+=(boss.ty-boss.y)*Math.min(1,dt*14);}
- for(const p of projs){if(p.grav)p.vy+=p.grav*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;}
+ for(const p of projs){
+  if(p.grav)p.vy+=p.grav*dt;
+  if(p.tx!==undefined){p.tx+=p.vx*dt;p.ty+=p.vy*dt;
+   const k=Math.min(1,dt*18);p.x+=(p.tx-p.x)*k;p.y+=(p.ty-p.y)*k;}
+  else{p.x+=p.vx*dt;p.y+=p.vy*dt;}
+  p.life-=dt;}
  projs=projs.filter(p=>p.life>0);
  for(const f of fxs){f.t+=dt;if(f.src){f.x=f.src.x+17;f.y=f.src.y+24;}}
  fxs=fxs.filter(f=>f.t<f.life);
@@ -450,7 +557,6 @@ function guestTick(dt){
  parts=parts.filter(p=>p.t>0);
  shake=Math.max(0,shake-dt*30);
 }
-
 
 let selIndex=0,stage=1;
 // 測試跳關(不顯示於畫面):網址 ?stage=4 直接從該關開始,&hero=samus 預選角色
@@ -517,7 +623,7 @@ function startGame(st,roster,mySlot){
  const mi=(mySlot!==undefined?mySlot:0);
  player=team[mi];allies=team.filter((h,i)=>i!==mi);
  if(team.some(h=>h.kind==='tetromino'))for(const h of team){h.maxHearts+=1;h.hearts+=1;h.baseMax+=1;}
- const bhp=(stage===4?8400:stage===3?7400:stage===2?6600:6800)*(1+(round-1)*0.35);
+ const bhp=(stage===4?10900:stage===3?9900:stage===2?9100:9300)*(1+(round-1)*0.35);
  boss={x:1450,y:stage===4?470:stage===3?490:stage===2?500:470,w:stage===4?170:150,h:stage===4?170:150,vx:0,vy:0,hp:bhp,maxhp:bhp,
   kind:stage===4?'bowser':stage===3?'bomberman':stage===2?'bubblun':'pacman',
   name:stage===4?'BOWSER':stage===3?'BOMBERMAN':stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:stage===3?490:500,mp:0,mpBanT:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0,powerUp:false,rotA:0,freezeT:0,shellT:0,chargeT:0,submerged:false};
@@ -1876,5 +1982,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,loop,get loopErr(){return loopErr},slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,get slotHeroes(){return slotHeroes},get portals(){return portals}};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,get slotHeroes(){return slotHeroes},get portals(){return portals}};
 </script></body></html>
