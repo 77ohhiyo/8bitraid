@@ -1968,10 +1968,14 @@ function selectCellAt(mx,my){
  if(col<0||col>=SEL_COLS||row<0||row>2)return -1;
  const idx=row*SEL_COLS+col;return idx<CHARS.length?idx:-1;
 }
+function wrapLines(txt,maxW){
+ const lines=[];let line='';
+ for(const ch of txt){if(ctx.measureText(line+ch).width>maxW&&line){lines.push(line);line=ch;}else line+=ch;}
+ if(line)lines.push(line);return lines;
+}
 function wrapText(txt,x,y,maxW,lh){
- let line='',yy=y;
- for(const ch of txt){if(ctx.measureText(line+ch).width>maxW&&line){ctx.fillText(line,x,yy);line=ch;yy+=lh;}else line+=ch;}
- if(line)ctx.fillText(line,x,yy);return yy+lh;
+ let yy=y;for(const line of wrapLines(txt,maxW)){ctx.fillText(line,x,yy);yy+=lh;}
+ return yy;
 }
 function drawSelect(){
  ctx.fillStyle='#070718';ctx.fillRect(0,0,W,H);
@@ -1993,29 +1997,54 @@ function drawSelect(){
   ctx.fillStyle=i===selIndex?'#ffe45e':'#dde';ctx.font='bold 11px sans-serif';ctx.textAlign='center';
   ctx.fillText(c.name,x+SEL_CELL/2,y+SEL_CELL-8);
  });
- // 技能敘述面板
- const c=CHARS[selIndex],cl=charLoc(c),px=852,py=108,pw=392,ph=572;
- ctx.fillStyle='rgba(10,10,34,0.92)';ctx.fillRect(px,py,pw,ph);
- ctx.strokeStyle='#ffe45e';ctx.lineWidth=2;ctx.strokeRect(px,py,pw,ph);
- drawSpriteFit('char_'+c.id+'_0',px+70,py+128,120,110,false);
- ctx.textAlign='left';ctx.fillStyle='#ffe45e';ctx.font='bold 34px sans-serif';
- ctx.fillText(c.name,px+140,py+58);
- ctx.fillStyle='#9fd8ff';ctx.font='18px sans-serif';
- ctx.fillText(cl.role,px+140,py+88);
- let yy=py+152;
- ctx.fillStyle='#7dff8a';ctx.font='bold 17px sans-serif';ctx.fillText(t('passive'),px+20,yy);yy+=24;
- ctx.fillStyle='#eee';ctx.font='16px sans-serif';yy=wrapText(cl.passive,px+20,yy,pw-40,21)+8;
+ // 技能敘述面板:先量測內容高度,黃框底自動延伸到敘述下方;
+ // 敘述太長時整體字體/行距等比縮小,確保最長敘述也完整顯示且不超出畫面
+ const c=CHARS[selIndex],cl=charLoc(c),px=840,py=104,pw=424,maxBottom=H-12;
  const rows=[['A',cl.atkName,cl.atkDesc,c.atk.cd],['S',cl.skills[0][0],cl.skills[0][1],c.skills[0].cd],
   ['D',cl.skills[1][0],cl.skills[1][1],c.skills[1].cd],['SPACE',cl.skills[2][0],cl.skills[2][1],c.skills[2].cd]];
- for(const r of rows){
-  ctx.fillStyle='#223';ctx.fillRect(px+20,yy-17,58,24);
-  ctx.strokeStyle='#ffe45e';ctx.lineWidth=1;ctx.strokeRect(px+20,yy-17,58,24);
-  ctx.fillStyle='#ffe45e';ctx.font='bold 14px sans-serif';ctx.textAlign='center';
-  ctx.fillText(r[0],px+49,yy);ctx.textAlign='left';
-  ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';
-  ctx.fillText(r[1]+'　'+t('cooldown')+' '+r[3]+' '+t('sec'),px+90,yy);yy+=24;
-  ctx.fillStyle='#ccd';ctx.font='15px sans-serif';yy=wrapText(r[2],px+90,yy,pw-112,20)+10;
+ let lay=null;
+ for(const sc of[1,0.95,0.9,0.85,0.8,0.75,0.7,0.65,0.6]){
+  const L={sc,passiveY:py+120*sc,passiveLines:null,rowY:[],rowLines:[],contentBottom:0};
+  ctx.font=(16*sc)+'px sans-serif';
+  L.passiveLines=wrapLines(cl.passive,pw-40);
+  let yy=L.passiveY+22*sc+L.passiveLines.length*19*sc+6*sc;
+  ctx.font=(15*sc)+'px sans-serif';
+  for(const r of rows){
+   L.rowY.push(yy);
+   const lines=wrapLines(r[2],pw-106);
+   L.rowLines.push(lines);
+   yy+=21*sc+lines.length*18*sc+6*sc;
+  }
+  L.contentBottom=yy-6*sc+6; // 最後一行敘述底(含字體下緣)
+  lay=L;
+  if(L.contentBottom+12<=maxBottom)break;
  }
+ const sc=lay.sc,ph=Math.min(maxBottom-py,lay.contentBottom+12-py);
+ ctx.fillStyle='rgba(10,10,34,0.92)';ctx.fillRect(px,py,pw,ph);
+ ctx.strokeStyle='#ffe45e';ctx.lineWidth=2;ctx.strokeRect(px,py,pw,ph);
+ drawSpriteFit('char_'+c.id+'_0',px+56,py+106*sc,96*sc,88*sc,false);
+ ctx.textAlign='left';ctx.fillStyle='#ffe45e';ctx.font='bold '+(32*sc)+'px sans-serif';
+ ctx.fillText(c.name,px+112,py+46*sc);
+ ctx.fillStyle='#9fd8ff';ctx.font=(17*sc)+'px sans-serif';
+ ctx.fillText(cl.role,px+112,py+74*sc);
+ ctx.fillStyle='#7dff8a';ctx.font='bold '+(17*sc)+'px sans-serif';
+ ctx.fillText(t('passive'),px+20,lay.passiveY);
+ ctx.fillStyle='#eee';ctx.font=(16*sc)+'px sans-serif';
+ lay.passiveLines.forEach((line,i)=>ctx.fillText(line,px+20,lay.passiveY+22*sc+i*19*sc));
+ rows.forEach((r,i)=>{
+  const yy=lay.rowY[i];
+  ctx.fillStyle='#223';ctx.fillRect(px+20,yy-17*sc,58,24*sc);
+  ctx.strokeStyle='#ffe45e';ctx.lineWidth=1;ctx.strokeRect(px+20,yy-17*sc,58,24*sc);
+  ctx.fillStyle='#ffe45e';ctx.font='bold '+(14*sc)+'px sans-serif';ctx.textAlign='center';
+  ctx.fillText(r[0],px+49,yy);ctx.textAlign='left';
+  ctx.fillStyle='#fff';
+  let titleSize=18*sc;const title=r[1]+'　'+t('cooldown')+' '+r[3]+' '+t('sec');
+  ctx.font='bold '+titleSize+'px sans-serif';
+  while(ctx.measureText(title).width>pw-106&&titleSize>10){titleSize-=0.5;ctx.font='bold '+titleSize+'px sans-serif';}
+  ctx.fillText(title,px+90,yy);
+  ctx.fillStyle='#ccd';ctx.font=(15*sc)+'px sans-serif';
+  lay.rowLines[i].forEach((line,j)=>ctx.fillText(line,px+90,yy+21*sc+j*18*sc));
+ });
  if(net.mode!=='single'){
   ctx.textAlign='left';ctx.font='bold 17px sans-serif';
   for(let i=0;i<3;i++){
@@ -2028,8 +2057,12 @@ function drawSelect(){
   ctx.fillStyle='#ffe45e';ctx.font='bold 18px sans-serif';
   ctx.fillText(t('roomCodeIs')+(net.code||''),36,404);
  }
- ctx.fillStyle='#ffe45e';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
- ctx.fillText(t('pressEnter'),px+pw/2,py+ph-18);
+ // 開始提示移到角色格下方置中,不壓敘述面板
+ ctx.font='bold 20px sans-serif';ctx.textAlign='center';
+ const hintTxt=t('pressEnter'),hintW=ctx.measureText(hintTxt).width,hintX=SEL_X+SEL_COLS*SEL_CELL/2,hintY=H-44;
+ ctx.fillStyle='rgba(10,10,34,0.85)';ctx.fillRect(hintX-hintW/2-16,hintY-26,hintW+32,38);
+ ctx.strokeStyle='#ffe45e';ctx.lineWidth=1;ctx.strokeRect(hintX-hintW/2-16,hintY-26,hintW+32,38);
+ ctx.fillStyle='#ffe45e';ctx.fillText(hintTxt,hintX,hintY);
 }
 function draw(){
  if(state==='select'){drawSelect();return;}
