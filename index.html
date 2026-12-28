@@ -382,8 +382,9 @@ function flushPendingSnap(){
 }
 // 快照瘦身:去掉0/false/null欄位(客端套用時補預設),封包更小、解析更快
 function slimSnapshot(st){
+ const KEEP0=new Set(['x','y','vx','vy','face','slot','srcIdx','targetIdx','hearts','maxHearts','hp','maxhp','mp','t','life','r','dmg','w','h','seq','stage','round','coins']);
  const strip=o=>{if(!o)return o;for(const k of Object.keys(o)){
-  if(o[k]===0||o[k]===false||o[k]===null)delete o[k];}return o;};
+  if(!KEEP0.has(k)&&(o[k]===0||o[k]===false||o[k]===null))delete o[k];}return o;}; // vx/vy/srcIdx=0不可刪,否則客端NaN/來源遺失
  (st.heroes||[]).forEach(strip);strip(st.boss);
  (st.projs||[]).forEach(strip);(st.fxs||[]).forEach(strip);
  (st.bombs||[]).forEach(strip);(st.warns||[]).forEach(strip);
@@ -599,7 +600,7 @@ function applySnapshot(st){
   hs.forEach((sh,i)=>{const h=slotHeroes[i];
    h.tx=sh.x;h.ty=sh.y;h.face=sh.face;h.hearts=sh.hearts;h.maxHearts=sh.maxHearts;
    h.invuln=sh.invuln||0;h.shield=sh.shield||0;h.dead=!!sh.dead;h.revive=sh.revive||0;
-   h.cd=sh.cd||{a:0,s:0,d:0,sp:0};
+   const _localCdA=h.cd?h.cd.a:0;h.cd=sh.cd||{a:0,s:0,d:0,sp:0};if(i===net.slot)h.cd.a=Math.max(h.cd.a||0,_localCdA);
    h.anim=sh.anim||0;h.held=sh.held||null;h.starT=sh.starT||0;h.spinT=sh.spinT||0;
    h.enlargeT=sh.enlargeT||0;h.laserT=sh.laserT||0;h.magnetT=sh.magnetT||0;h.counterT=sh.counterT||0;
    h.stack=sh.stack||0;h.superT=sh.superT||0;h.boostT=sh.boostT||0;h.windT=sh.windT||0;h.morph=!!sh.morph;
@@ -621,7 +622,9 @@ function applySnapshot(st){
  const heroAt=i=>i>=0?slotHeroes[i]:null;
  // 投射物/特效以id重用物件,不每份快照重建;目標位置外推校正,不瞬移
  const oldProjs={};for(const p of projs)if(p.id)oldProjs[p.id]=p;
+ const predProjs=projs.filter(p=>p.pred&&p.life>0);
  projs=asArray(st.projs).map(sp=>{
+  sp.vx=sp.vx||0;sp.vy=sp.vy||0;sp.srcIdx=(sp.srcIdx===undefined?-1:sp.srcIdx);sp.targetIdx=(sp.targetIdx===undefined?-1:sp.targetIdx);
   let p=sp.id?oldProjs[sp.id]:null;
   const frames=sp.frames?asArray(sp.frames):null;
   if(!p){p=Object.assign({vx:0,vy:0,rot:0,spin:0,grav:0,life:0},sp,{frames,src:heroAt(sp.srcIdx),target:heroAt(sp.targetIdx)});
@@ -631,6 +634,11 @@ function applySnapshot(st){
   p.tx=sp.x+sp.vx*0.08;p.ty=sp.y+sp.vy*0.08;
   if(Math.abs(p.x-p.tx)>240||Math.abs(p.y-p.ty)>240){p.x=p.tx;p.y=p.ty;}
   return p;});
+ // 本機預測投射物:權威同類到達就移除預測(避免雙發),未到達保留顯示
+ for(const pp of predProjs){
+  const idx=projs.findIndex(p=>p.src===player&&p.kind===pp.kind&&Math.abs(p.x-pp.x)<260);
+  if(idx<0)projs.push(pp);
+ }
  const oldFxs={};for(const f of fxs)if(f.id)oldFxs[f.id]=f;
  fxs=asArray(st.fxs).map(sf=>{
   let f=sf.id?oldFxs[sf.id]:null;
@@ -640,7 +648,9 @@ function applySnapshot(st){
  bombs=asArray(st.bombs).map(b=>Object.assign({},b,{src:heroAt(b.srcIdx)}));
  warns=asArray(st.warns);beams=asArray(st.beams);pipes=asArray(st.pipes);
  pickups=asArray(st.pickups);portals=asArray(st.portals);seals=asArray(st.seals);crevasses=asArray(st.crevasses);healFishes=asArray(st.healFishes);
- slashes=asArray(st.slashes).map(sl=>Object.assign({},sl,{src:heroAt(sl.srcIdx)})).filter(sl=>sl.src);
+ const predSlashes=slashes.filter(sl=>sl.pred&&sl.t<sl.life);
+ slashes=asArray(st.slashes).map(sl=>Object.assign({},sl,{src:heroAt(sl.srcIdx===undefined?-1:sl.srcIdx),t:Math.min(sl.t||0,0.05)})).filter(sl=>sl.src);
+ if(!slashes.some(sl=>sl.src===player))slashes.push(...predSlashes);
  floats=asArray(st.floats);
  if(st.state!==state){setState(st.state);
   if(st.state==='win')showShop();
@@ -662,6 +672,32 @@ function snapSample(pick,renderAt){
  const last=buf[buf.length-1],pl=pick(last.st);if(!pl)return null;
  const age=Math.min(0.3,Math.max(0,(renderAt-last.at)/1000));
  return{x:pl.x+(pl.vx||0)*age,y:pl.y+(pl.vy||0)*age};
+}
+// 客端普攻本機預測特效:按A立即看到弧光/投射物,權威快照到達後去重
+function predictAttackFx(h,inp){
+ if(h.cd.a>0||h.dead||h.hidden)return;
+ const atk=h.def.atk;h.cd.a=atk.cd*cdMul;h.atkAnim=Math.max(h.atkAnim,0.22);
+ let dx=(inp.r?1:0)-(inp.l?1:0),dy=(inp.dn?1:0)-(inp.u?1:0);
+ if(!dx&&!dy)dx=h.face;const a=Math.atan2(dy,dx);
+ const addP=opts=>{spawnProj(h,opts);projs[projs.length-1].pred=true;};
+ if(h.kind==='link'){
+  slashes.push({src:h,face:h.face,t:0,life:0.22,pred:true});
+  addP({x:h.x+h.w/2+h.face*30,y:h.y+16,vx:h.face*720,vy:0,r:16,dmg:18,kind:'beam',img:'SwordBeam001',life:1.2});
+  playSE('atk',0.4);return;}
+ if(atk.type==='melee'){slashes.push({src:h,face:h.face,t:0,life:0.22,color:atk.color,pred:true});playSE('atk',0.4);return;}
+ if(h.kind==='peach'&&!h.held){h.held='daikon';return;}
+ const img=h.kind==='rockman'?(h.magnetT>0?'fx_magnetbullet':'MagaManBullet')
+  :h.kind==='mario'?'MarioFireBall001':h.kind==='sans'?'fx_bone'
+  :h.kind==='vaus'?(h.laserT>0?'fx_vausbullet':'fx_vausball')
+  :h.kind==='peach'?(h.held==='potion'?'fx_potion1':h.held==='star'?'fx_star1':'fx_daikon')
+  :atk.proj;
+ const kind=h.kind==='rockman'?(h.magnetT>0?'magnet':'buster'):h.kind==='mario'?'fireball'
+  :h.kind==='vaus'&&h.laserT<=0?'vausball':'gen';
+ addP({vx:Math.cos(a)*720,vy:Math.sin(a)*720-(h.kind==='mario'?80:0),dmg:atk.dmg,img,kind,
+  rot:atk.rot||0,color:atk.color,grav:h.kind==='mario'?900:0,spin:h.kind==='mario'?9:0,
+  pw:40,ph:40,r:14,life:1.6});
+ if(h.kind==='peach')h.held=null;
+ playSE('atk',0.35);
 }
 // 客端本機預測:自己角色立即移動/跳躍/攻擊動畫,不等房主往返
 function predictOwn(dt){
@@ -695,7 +731,7 @@ function predictOwn(dt){
  if(h.flyT>0)h.vy=(D?340:0)-(U?340:0);
  if((h.kind==='peach'||h.kind==='yoshi')&&U&&!h.onGround&&h.vy>0)h.vy=Math.min(h.vy,240);
  else if(D&&!h.onGround&&!(h.flyT>0))h.vy=Math.max(h.vy,h.kind==='penta'?520:1100);
- if(inp.a&&h.cd.a<=0)h.atkAnim=Math.max(h.atkAnim,0.22);
+ if(inp.a)predictAttackFx(h,inp);
  if(press.s||press.d||press.sp)h.atkAnim=Math.max(h.atkAnim,0.3);
  physics(h,dt);
  // 平滑校正:權威位置外推0.12秒後,誤差>70px才緩拉回,不瞬移、不橡皮筋
