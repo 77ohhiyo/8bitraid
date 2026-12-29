@@ -1678,22 +1678,25 @@ function updateAI(h,dt){
  if(h.dead){h.revive-=dt;if(h.revive<=0){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.x=player.x+60;h.y=player.y-80;h.invuln=2;}return;}
  h.aiT-=dt;
  h.input={l:0,r:0,u:0,dn:0,a:0};
- const crev=crevasses.find(c=>c.t>0.6);
- // AI躲藏:裂縫存在就主動去躲(舊版只在大招/殘血/警告>2才躲,平時看起來像藏不進去);
- // 距離太遠且沒危險時不橫跨全場。躲入後按住↑,裂縫快結束才放開出來。
- const crevDanger=boss.ultT>0||boss.mp>=70||h.hearts<=4||warns.length>0;
- const crevNear=crev&&Math.abs(crev.x-(h.x+17))<780;
- const wantHide=!!(crev&&crevNear&&(h.hidden?crev.t>0.6:(crevDanger||crev.t>2.5)));
+ const crev=crevasses.find(c=>c.t>0.4);
+ // AI躲藏:裂縫存在就無條件主動去躲(線上實測舊版780px門檻+危險/剩餘時間條件,
+ // AI追Boss跑遠或被擊退後就放棄,6秒內沒人躲入)。1200px內必去;
+ // 更遠時最近的一名AI也去,保證至少一名示範躲藏。躲入後按住↑,裂縫快結束才放開。
+ const crevDist=crev?Math.abs(crev.x-(h.x+17)):1e9;
+ const crevClosest=crev&&!heroes().some(x=>x!==h&&x.control==='ai'&&!x.dead&&!x.hidden&&
+  Math.abs(crev.x-(x.x+17))<crevDist);
+ const wantHide=!!(crev&&(crevDist<1200||crevClosest));
  if(h.hidden){
   h.input.u=wantHide?1:0; // 按住維持躲藏,放開出來
   h.vx=0;h.vy=0;physics(h,dt);return;
  }
  if(wantHide&&crev){
   const dx=crev.x-(h.x+17),dyFeet=crev.y-(h.y+h.h);
-  if(Math.abs(dx)>30){h.vx=Math.sign(dx)*380;h.face=Math.sign(dx);}else h.vx=0;
-  if(Math.abs(dx)<140&&Math.abs(dyFeet)<150){
+  h.invuln=Math.max(h.invuln,0.2); // 途中防擊退打斷躲藏(線上AI常被Boss撞飛放棄)
+  if(Math.abs(dx)>30){h.vx=Math.sign(dx)*560;h.face=Math.sign(dx);}else h.vx=0;
+  if(Math.abs(dx)<200&&Math.abs(dyFeet)<220){
    if(!h.crevNeedRelease)h.input.u=1; // 進範圍按住↑躲入;施放者先放開一幀
-  }else if(dyFeet<-40&&h.onGround&&Math.abs(dx)<300){
+  }else if(dyFeet<-40&&h.onGround&&Math.abs(dx)<420){
    h.vy=-1040;h.onGround=false; // 裂縫在上方平台:跳上去(舊版方向寫反,永遠跳不上去)
   }else if(dyFeet>60&&h.onGround&&Math.abs(dx)<=30){
    // 裂縫在下方:走到目前平台較近的邊緣掉下去
@@ -2566,7 +2569,8 @@ function update(dt){
     h.vy=-720;h.onGround=false;h.invuln=Math.max(h.invuln,0.6);playSE('jump',0.4);}
    else{h.x=h.hiddenIn.x-17;h.y=h.hiddenIn.y-h.h;h.vx=0;h.vy=0;}
   }else if(!h.dead&&anyKey&&h.crevCd<=0&&!h.crevNeedRelease){
-   const cr=crevasses.find(c=>c.t>0&&Math.abs(h.x+17-c.x)<140&&Math.abs(h.y+h.h-c.y)<150);
+   const _er=h.control==='ai'?210:140,_ey=h.control==='ai'?230:150; // AI躲入判定放寬,避免高速掠過判定區
+   const cr=crevasses.find(c=>c.t>0&&Math.abs(h.x+17-c.x)<_er&&Math.abs(h.y+h.h-c.y)<_ey);
    if(cr){h.hidden=true;h.hiddenIn=cr;h.hiddenT=0;h.crevHoldMode=true;h.crevEntryKeyT=h.crevKeyT||0;h.x=cr.x-17;h.y=cr.y-h.h;h.vx=0;h.vy=0;playSE('pentaseal',0.45);
     floats.push({x:cr.x,y:cr.y-70,txt:t('pentaHide'),t:0.8,c:'#7ee7ff'});}
   }
