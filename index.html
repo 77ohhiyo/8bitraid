@@ -127,7 +127,9 @@ const I18N={
  clearStage5b:{zh:'\n下方商店強化後按 Enter 前往 Stage 6 — POPO',ko:'\n아래 상점에서 강화 후 Enter를 눌러 Stage 6 — POPO로 이동'},
  ultCharlie:{zh:'愛心雨! 遠離 CHARLIE 躲開匯聚的愛心!',ko:'하트 비! CHARLIE에게 모이는 하트를 피해 멀리 떨어지세요!'},
  ultPopo:{zh:'CLIMB TIME! 踩雲爬到旗幟,別被捲動線追上!',ko:'CLIMB TIME! 구름을 밟고 깃발까지 올라가세요!'},
- silence:{zh:'沉默! 15秒不能用技能',ko:'침묵! 15초간 스킬 사용 불가'},
+ silence:{zh:'沉默! 10秒不能用技能',ko:'침묵! 10초간 스킬 사용 불가'},
+ silenceEnd:{zh:'沉默解除! 技能恢復',ko:'침묵 해제! 스킬 회복'},
+ silenceHud:{zh:'沉默 ',ko:'침묵 '},
  climbTime:{zh:'CLIMB TIME!',ko:'CLIMB TIME!'},
  frozen:{zh:'冰凍!',ko:'빙결!'},
  morphBall:{zh:'變形球!',ko:'모프 볼!'},
@@ -760,7 +762,7 @@ function serializeSnapshot(){
    anim:+h.anim.toFixed(2),atkAnim:+h.atkAnim.toFixed(2),held:h.held,starT:+h.starT.toFixed(2),
    spinT:+h.spinT.toFixed(2),enlargeT:+h.enlargeT.toFixed(2),laserT:+h.laserT.toFixed(2),
    magnetT:+h.magnetT.toFixed(2),counterT:+h.counterT.toFixed(2),stack:h.stack,superT:+h.superT.toFixed(2),
-   boostT:+h.boostT.toFixed(2),windT:+h.windT.toFixed(2),morph:h.morph,form:h.form,whirlT:+(h.whirlT||0).toFixed(2),pentaEnergy:Math.round(h.pentaEnergy||0),pentaFly:!!h.pentaFly,hidden:!!h.hidden})),
+   boostT:+h.boostT.toFixed(2),windT:+h.windT.toFixed(2),morph:h.morph,form:h.form,whirlT:+(h.whirlT||0).toFixed(2),pentaEnergy:Math.round(h.pentaEnergy||0),pentaFly:!!h.pentaFly,hidden:!!h.hidden,silenceT:+(h.silenceT||0).toFixed(2)})),
   boss:boss?{x:Math.round(boss.x),y:Math.round(boss.y),w:boss.w,h:boss.h,hp:Math.round(boss.hp),maxhp:boss.maxhp,
    kind:boss.kind,name:boss.name,face:boss.face,vx:Math.round(boss.vx||0),vy:Math.round(boss.vy||0),mp:Math.round(boss.mp),ultT:+boss.ultT.toFixed(2),
    scale:boss.scale,powerUp:boss.powerUp,rotA:boss.rotA||0,rotT:boss.rotT||0,safeX:boss.safeX||0,safeW:boss.safeW||0,
@@ -847,7 +849,7 @@ function applySnapshot(st){
    h.anim=sh.anim||0;h.held=sh.held||null;h.starT=sh.starT||0;h.spinT=sh.spinT||0;
    h.enlargeT=sh.enlargeT||0;h.laserT=sh.laserT||0;h.magnetT=sh.magnetT||0;h.counterT=sh.counterT||0;
    h.stack=sh.stack||0;h.superT=sh.superT||0;h.boostT=sh.boostT||0;h.windT=sh.windT||0;h.morph=!!sh.morph;
-   h.form=sh.form||0;h.whirlT=sh.whirlT||0;h.control=sh.control;h.pentaEnergy=sh.pentaEnergy||0;h.pentaFly=!!sh.pentaFly;
+   h.form=sh.form||0;h.whirlT=sh.whirlT||0;h.silenceT=sh.silenceT||0;h.control=sh.control;h.pentaEnergy=sh.pentaEnergy||0;h.pentaFly=!!sh.pentaFly;
    if(i===net.slot&&h.predHiddenUntil&&performance.now()<h.predHiddenUntil&&!sh.hidden){/* 本機預測躲入寬限:舊快照不拉回 */}
    else if(i===net.slot&&h.predExitUntil&&performance.now()<h.predExitUntil&&sh.hidden){/* 本機預測出來寬限 */}
    else{if(sh.hidden&&!h.hidden)h.hiddenSince=performance.now();h.hidden=!!sh.hidden;}
@@ -1567,7 +1569,7 @@ function basicAttack(h){
  }
 }
 function useSkill(h,slot){
- if(h.dead||h.hidden||state!=='play'||(h.silenceT>0))return; // 猴子沉默15秒
+ if(h.dead||h.hidden||state!=='play'||(h.silenceT>0))return; // 猴子沉默10秒
  if(FIRST5.includes(h.kind)){customSkill(h,slot);return;}
  const key=['s','d','sp'][slot],sk=h.def.skills[slot];
  if(h.cd[key]>0)return;h.cd[key]=sk.cd*cdMul;h.atkAnim=0.25;
@@ -1613,6 +1615,7 @@ function localInput(){
  return{l:keys['ArrowLeft']?1:0,r:keys['ArrowRight']?1:0,u:keys['ArrowUp']?1:0,dn:keys['ArrowDown']?1:0,a:(keys['a']||keys['KeyA'])?1:0};
 }
 function updateHero(h,dt,inp,press){
+ if(h.silenceT>0){h.silenceT=Math.max(0,h.silenceT-dt);if(h.silenceT<=0)floats.push({x:h.x+17,y:h.y-34,txt:t('silenceEnd'),t:1.2,c:'#7dff8a'});}
  if(h.dead)return;
  h.input=inp;
  const L=inp.l,R=inp.r,U=inp.u,D=inp.dn;
@@ -1855,7 +1858,7 @@ function charlieAttack(){
   playSE('circusground',0.55);
  }else if(idx===5){ // Special1 圓環火圈x3:上下弧危險,中央空洞安全
   boss.mount=null;boss.state='chase';boss.face=target.x>boss.x?1:-1;boss.n=enr?5:3;boss.phaseT=0;
- }else{ // Special2 追蹤猴子:命中沉默15秒+連鎖最近隊友
+ }else{ // Special2 追蹤猴子:命中沉默10秒+連鎖最近隊友
   boss.mount=null;boss.state='chase';playSE('monkey',0.6);
   addFx(['fx_target'],target.x+17,target.y-30,80,80,0.8,{});
   projs.push({x:cx-(target.x>cx?70:-70),y:cy-30,vx:0,vy:0,r:34,dmg:0.75,friendly:false,kind:'monkey',
@@ -2091,7 +2094,7 @@ function bossAttack(){
 
 // Boss MP(原版):MaxMP 800,回復 0.25/tick(0.02s)=12.5/秒(NORMAL),正規化為 0-100% => 1.5625%/秒;一般招式不耗 MP,滿 MP 放 Ultimate 並清空
 function bossUltimate(){
- boss.mp=0;boss.ultCount++;boss.ultT=boss.kind==='bubblun'?5.0:boss.kind==='bomberman'?6.0:boss.kind==='bowser'?12:boss.kind==='charlie'?7.5:boss.kind==='popo'?26:5.2;boss.ultPhase=0;playSE('ult',0.65);
+ boss.mp=0;boss.ultCount++;boss.ultT=boss.kind==='bubblun'?5.0:boss.kind==='bomberman'?6.0:boss.kind==='bowser'?12:boss.kind==='charlie'?7.5:boss.kind==='popo'?40:5.2;boss.ultPhase=0;playSE('ult',0.65);
  shake=Math.max(shake,14);
  floats.push({x:boss.x+boss.w/2,y:boss.y-46,txt:'ULTIMATE!',t:1.6,c:'#ffe45e'});
  if(boss.kind==='bubblun'){
@@ -2104,7 +2107,8 @@ function bossUltimate(){
  }else if(boss.kind==='popo'){
   boss.invuln=true;boss.submerged=true;boss.state='chase';boss.ultPhase=0;boss.flagX=300+Math.random()*(WORLD-600);
   boss.climbLine=700;clouds=[];projs=projs.filter(q=>q.friendly);
-  for(let i=0;i<11;i++)clouds.push({x:200+Math.random()*(WORLD-560),y:560-i*46,w:190,h:26,vx:(i%2?-1:1)*(55+Math.random()*55)});
+  for(let i=0;i<11;i++)clouds.push({x:200+Math.random()*(WORLD-560),y:560-i*40,w:190,h:26,vx:(i%2?-1:1)*(45+Math.random()*45)});
+  clouds.push({x:clamp(boss.flagX-170,40,WORLD-380),y:150,w:340,h:26,vx:0,top:true});brokenTiles=[];
   for(const h of heroes()){h.x=200+Math.random()*(WORLD-440);h.y=560;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1.5);}
   playSE('bonus',0.6);
   floats.push({x:WORLD/2,y:200,txt:t('climbTime'),t:2,c:'#7ee7ff'});
@@ -2133,12 +2137,12 @@ function updateBossUlt(dt){
  }else if(boss.kind==='popo'){
   // Ultimate CLIMB TIME:11朵移動雲平台+旗幟+上升捲動線,到旗或超時結束
   for(const c of clouds){c.x+=c.vx*dt;if(c.x<40||c.x>WORLD-c.w-40)c.vx*=-1;c.x=clamp(c.x,40,WORLD-c.w-40);}
-  if(boss.ultT<23)boss.climbLine-=dt*22;
+  if(boss.ultT<34)boss.climbLine-=dt*15;
   for(const h of alive){
-   if(Math.abs(h.x+17-boss.flagX)<90&&h.y<150)boss.ultT=Math.min(boss.ultT,0.01);
+   if(Math.abs(h.x+17-boss.flagX)<120&&h.y<160)boss.ultT=Math.min(boss.ultT,0.01);
    if(h.y+h.h>boss.climbLine&&boss.climbLine<690)hurtHero(h,99,0);}
-  if(boss.ultT<=0){boss.invuln=false;boss.submerged=false;clouds=[];boss.x=WORLD-320;boss.y=500;boss.climbLine=0;
-   for(const h of heroes())if(!h.dead&&h.y>560){h.y=540;h.invuln=Math.max(h.invuln,1);}}
+  if(boss.ultT<=0){boss.invuln=false;boss.submerged=false;clouds=[];brokenTiles=[];boss.x=WORLD-320;boss.y=500;boss.climbLine=0;setStageLayoutKeep(6);
+   for(const h of heroes())if(!h.dead){h.x=clamp(h.x,60,WORLD-90);h.y=540;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1.5);}}
  }else if(boss.kind==='bowser'){
   // Ultimate:斷橋熔岩(原版斧頭斷橋+浮台+火球雨28輪;原型:地面熔岩+火球雨12秒,站平台躲)
   boss.ultPhase-=dt;
@@ -2419,7 +2423,7 @@ function update(dt){
      hurtHero(h,p.dmg*bossDmgMul(),0);}
    continue;}
   if(p.kind==='monkey'&&p.target&&!p.target.dead&&Math.hypot(p.target.x+17-p.x,p.target.y+26-p.y)<62){
-   const hit=p.target;p.hitSet.push(hit);hit.silenceT=15; // 沉默15秒
+   const hit=p.target;p.hitSet.push(hit);hit.silenceT=10; // 沉默10秒
    floats.push({x:hit.x+17,y:hit.y-30,txt:t('silence'),t:1.4,c:'#c792ff'});
    addFx(['fx_blueexplosion1','fx_blueexplosion2','fx_blueexplosion3','fx_blueexplosion4'],p.x,p.y,170,170,0.5,{});
    playSE('monkey',0.55);hurtHero(hit,p.dmg*bossDmgMul(),0);
@@ -2784,7 +2788,7 @@ function draw(){
  if(stage===6){for(let x=0;x<WORLD;x+=128)drawImg('fx_icewater',x,668,128,52);} // 底部水面
  for(const c of clouds)drawImg('fx_icecloud',c.x,c.y,c.w,44);
  if(boss&&boss.kind==='popo'&&boss.ultT>0){ // 旗幟+捲動線
-  ctx.fillStyle='#fff';ctx.fillRect(boss.flagX-3,60,6,90);
+  ctx.fillStyle='#fff';ctx.fillRect(boss.flagX-3,62,6,88);
   ctx.fillStyle='#ff5252';ctx.beginPath();ctx.moveTo(boss.flagX+3,60);ctx.lineTo(boss.flagX+58,78);ctx.lineTo(boss.flagX+3,96);ctx.fill();
   if(boss.climbLine>0&&boss.climbLine<700){ctx.fillStyle='rgba(255,60,60,0.35)';ctx.fillRect(0,boss.climbLine,WORLD,H-boss.climbLine+80);
    ctx.fillStyle='#ff5252';ctx.fillRect(0,boss.climbLine,WORLD,4);}}
@@ -2898,6 +2902,7 @@ function draw(){
    ctx.globalAlpha=0.16;ctx.fillStyle=bub;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br,0,7);ctx.fill();
    ctx.globalAlpha=0.95;ctx.strokeStyle=bub;ctx.lineWidth=4;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br,0,7);ctx.stroke();
    ctx.lineWidth=2;ctx.beginPath();ctx.arc(h.x+17,h.y+26,br-7,time*6,time*6+4.4);ctx.stroke();ctx.globalAlpha=1;}
+  if(h.silenceT>0){ctx.fillStyle='rgba(60,10,90,0.9)';ctx.fillRect(h.x-34,h.y-58,102,24);ctx.strokeStyle='#c792ff';ctx.lineWidth=2;ctx.strokeRect(h.x-34,h.y-58,102,24);ctx.fillStyle='#e6ccff';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText('🔇'+t('silenceHud')+Math.ceil(h.silenceT)+'s',h.x+17,h.y-41);}
   ctx.fillStyle=h===player?'#ffe45e':'#9fd8ff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
   ctx.fillText(h.def.name,h.x+17,h.y-16);
  }
