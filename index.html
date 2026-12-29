@@ -143,6 +143,9 @@ const I18N={
  rtcPhoton:{zh:'　[Photon中繼]',ko:'　[Photon 중계]'},
  rtcPhotonDiag:{zh:'　[Photon:{x}]',ko:'　[Photon:{x}]'},
  rtcPhotonFail:{zh:'　[Photon失敗:{x}]',ko:'　[Photon 실패:{x}]'},
+ rtcPhotonRegion:{zh:'區域',ko:'지역'},rtcPhotonAvail:{zh:'可用',ko:'사용 가능'},
+ rtcPhotonPeople:{zh:'人',ko:'명'},rtcPhotonSelectOk:{zh:'選區成功',ko:'지역 선택 성공'},
+ rtcPhotonSelectFail:{zh:'選區失敗',ko:'지역 선택 실패'},rtcPhotonAltPort:{zh:'備用埠',ko:'대체 포트'},
  netMode:{zh:'連線模式: ',ko:'연결 모드: '},
  modeAuto:{zh:'自動(直連優先)',ko:'자동(직접 연결 우선)'},
  modeDirect:{zh:'P2P直連',ko:'P2P 직접 연결'},
@@ -210,13 +213,25 @@ const net={mode:'single',code:null,slot:0,ready:false,roster:null,stage:1,startS
  lastSnap:0,lastInput:0,lastHeld:-1,press:{s:0,d:0,sp:0},snapSeq:0,lastSel:-1,hostOnline:true,
  snapBuf:[],lastSeq:0,entSeq:0,predPress:{s:0,d:0,sp:0},
  peers:{},peer:null,transport:'firebase',baseStatus:'',pendingSnap:null,lastApply:0,fpsEma:60,lowFx:false,
- photon:{client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50,dualUntil:0,modeSwitchAt:0,lastSnapSource:''};
+ photon:{client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0,regions:[],chosenRegion:'',actualRegion:'',selectResult:'',altPorts:false},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50,dualUntil:0,modeSwitchAt:0,lastSnapSource:''};
+function photonDiagDetail(){
+ const ph=net.photon,parts=[];
+ const region=ph.actualRegion||ph.chosenRegion;
+ if(region)parts.push(t('rtcPhotonRegion')+':'+region);
+ if(ph.regions&&ph.regions.length)parts.push(t('rtcPhotonAvail')+':'+ph.regions.join(','));
+ if(ph.selectResult)parts.push(ph.selectResult==='ok'?t('rtcPhotonSelectOk'):t('rtcPhotonSelectFail')+ph.selectResult.slice(4));
+ if(ph.altPorts)parts.push(t('rtcPhotonAltPort'));
+ return parts.length?'|'+parts.join('|'):'';
+}
 function photonDiagSuffix(){
  const ph=net.photon;
- if(photonJoined())return t('rtcPhoton').replace(']',':'+(ph.actors||'?')+'人]');
+ if(photonJoined())return t('rtcPhoton').replace(']',':'+(ph.actors||'?')+t('rtcPhotonPeople')+photonDiagDetail()+']');
  if(net.transportMode==='direct')return '';
- if(ph.state==='failed'||ph.err)return t('rtcPhotonFail').replace('{x}',(ph.err||ph.phase||'err'));
- if(ph.state==='connecting')return t('rtcPhotonDiag').replace('{x}',ph.phase||'connecting');
+ if(ph.state==='failed'||ph.err){
+  const msg=String(ph.errMsg||'').replace(/[\[\]]/g,'').slice(0,60);
+  return t('rtcPhotonFail').replace('{x}',(ph.phase||'failed')+':'+(ph.err||'err')+(msg?':'+msg:'')+photonDiagDetail());
+ }
+ if(ph.state==='connecting')return t('rtcPhotonDiag').replace('{x}',(ph.phase||'connecting')+photonDiagDetail());
  return '';
 }
 function transportSuffix(){
@@ -444,13 +459,13 @@ async function startPhoton(){
  if(net.mode==='single'||!net.code||net.transportMode==='direct')return;
  if(photonJoined()||net.photon.state==='connecting')return;
  if(typeof PhotonCore==='undefined'){photonSetDiag('sdkLoading');setTimeout(startPhoton,800);return;}
- net.photon.state='connecting';net.photon.err=0;net.photon.errMsg='';net.photon.actors=0;
+ net.photon.state='connecting';net.photon.err=0;net.photon.errMsg='';net.photon.actors=0;net.photon.regions=[];net.photon.chosenRegion='';net.photon.actualRegion='';net.photon.selectResult='';net.photon.altPorts=(net.photon.retry%2===1);
  const gen=(net.photon.gen=(net.photon.gen||0)+1);
  const alive=()=>net.photon.gen===gen&&net.mode!=='single'&&net.code&&net.transportMode!=='direct';
  try{
   photonSetDiag('wasm',0,'');
   const binary=await photonWasmBinary();if(!alive())return;
-  const client=await PhotonCore.createRealtimeClient({appId:PHOTON_APP_ID,appVersion:'1.0',protocol:'wss',regionSelection:'select',wasm:{binary}});
+  const client=await PhotonCore.createRealtimeClient({appId:PHOTON_APP_ID,appVersion:'1.0',regionSelection:'select',useAlternativePorts:net.photon.altPorts,wasm:{binary}}); // protocol省略=官方預設wss(https頁);userId省略=伺服器自動分配
   if(!alive()){try{client.dispose();}catch(e){}return;}
   net.photon.client=client;
   client.on('playerJoined',()=>{if(net.photon.client!==client)return;
@@ -459,7 +474,7 @@ async function startPhoton(){
   client.on('playerLeft',()=>{if(net.photon.client!==client)return;
    try{net.photon.actors=client.room?client.room.playerCount:0;}catch(e){}netStatus();});
   client.on('disconnected',({cause})=>{if(net.photon.client!==client||!alive())return;
-   if(!photonJoined()){net.photon.state='failed';photonSetDiag('disconnected',cause||'disc');photonFallbackDirect();photonScheduleRetry(3000);}});
+   if(!photonJoined()){net.photon.state='failed';photonSetDiag('disconnected',cause||client.disconnectCause||'disc',String(client.disconnectCause||cause||''));photonFallbackDirect();photonScheduleRetry(3000);}});
   client.on('error',(e)=>{if(net.photon.client!==client)return;
    photonSetDiag('clientError',photonErrCode(e),String(e&&e.message||''));});
   client.onEvent(1,({data})=>{if(net.photon.client!==client||net.mode!=='guest')return;
@@ -474,14 +489,24 @@ async function startPhoton(){
   const regionsPromise=client.availableRegions();
   const connectedPromise=client.connect();
   connectedPromise.catch(()=>{}); // 避免未處理 rejection,真正錯誤在下方 await 拋出
-  const regions=await regionsPromise;if(!alive())return;
-  const codes=(regions||[]).map(r=>r&&r.code).filter(Boolean);
-  const chosen=codes.includes('kr')?'kr':(codes[0]||'kr');
+  let regions;
+  try{regions=await regionsPromise;}catch(e){photonSetDiag('availableRegions',photonErrCode(e),String(e&&e.message||e));throw e;}
+  if(!alive())return;
+  const codes=(regions||[]).map(r=>r&&(r.code||r.Code)).filter(Boolean).map(String);
+  net.photon.regions=codes;
+  const chosen=['kr','jp','hk'].find(c=>codes.includes(c))||codes[0]||'kr';
+  net.photon.chosenRegion=chosen;
   photonSetDiag('region:'+chosen,0,'');
-  await client.selectRegion(chosen);if(!alive())return;
-  await connectedPromise;if(!alive())return;
+  try{await client.selectRegion(chosen);net.photon.selectResult='ok';}
+  catch(e){net.photon.selectResult='fail:'+photonErrCode(e);photonSetDiag('selectRegion',photonErrCode(e),String(e&&e.message||e));throw e;}
+  if(!alive())return;
+  try{await connectedPromise;}catch(e){photonSetDiag('connect',photonErrCode(e),String(e&&e.message||e));throw e;}
+  if(!alive())return;
+  try{net.photon.actualRegion=client.bestRegion||chosen;}catch(e){net.photon.actualRegion=chosen;}
   photonSetDiag('joining',0,'');
-  const room=await client.joinOrCreateRoom(photonRoomName(),{maxPlayers:3,isOpen:true,isVisible:false});
+  let room;
+  try{room=await client.joinOrCreateRoom(photonRoomName(),{maxPlayers:3,isOpen:true,isVisible:false});}
+  catch(e){photonSetDiag('joinOrCreateRoom',photonErrCode(e),String(e&&e.message||e));throw e;}
   if(!alive())return;
   net.photon.state='joined';net.photon.retry=0;net.photon.err=0;net.photon.errMsg='';
   try{net.photon.actors=room.playerCount;}catch(e){net.photon.actors=1;}
@@ -493,7 +518,7 @@ async function startPhoton(){
  }catch(e){
   if(!alive())return;
   net.photon.state='failed';net.photon.retry++;
-  photonSetDiag('failed',photonErrCode(e),String(e&&e.message||e));
+  photonSetDiag(net.photon.phase&&net.photon.phase!=='connecting'?net.photon.phase:'failed',photonErrCode(e),String(e&&e.message||e));
   try{if(net.photon.client)net.photon.client.dispose();}catch(_){}
   net.photon.client=null;photonFallbackDirect();photonScheduleRetry(4000);
  }
@@ -501,7 +526,7 @@ async function startPhoton(){
 function stopPhoton(){
  if(net.photon.timer)clearTimeout(net.photon.timer);
  try{if(net.photon.client)net.photon.client.dispose();}catch(e){}
- net.photon={client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0,gen:(net.photon.gen||0)+1};
+ net.photon={client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0,regions:[],chosenRegion:'',actualRegion:'',selectResult:'',altPorts:false,gen:(net.photon.gen||0)+1};
 }
 function photonSend(code,content){
  if(!photonJoined())return false;
@@ -2622,5 +2647,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,loop,get loopErr(){return loopErr},slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes}};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,photonDiagDetail,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes}};
 </script></body></html>
