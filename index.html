@@ -324,7 +324,7 @@ const I18N={
  leaveRoom:{zh:'離開房間',ko:'방 나가기'},
  rtcConnecting:{zh:'　[連線中…]',ko:'　[연결 중…]'},
  rtcDirect:{zh:'　[直連成功]',ko:'　[직접 연결 성공]'},
- rtcFallback:{zh:'　[Photon中繼]',ko:'　[Photon 중계]'},
+ rtcFallback:{zh:'　[中繼]',ko:'　[중계]'},
  rtcPhoton:{zh:'　[Photon中繼]',ko:'　[Photon 중계]'},
  netMode:{zh:'連線模式: ',ko:'연결 모드: '},
  modeAuto:{zh:'自動(直連優先)',ko:'자동(직접 연결 우선)'},
@@ -393,13 +393,14 @@ const net={mode:'single',code:null,slot:0,ready:false,roster:null,stage:1,startS
  lastSnap:0,lastInput:0,lastHeld:-1,press:{s:0,d:0,sp:0},snapSeq:0,lastSel:-1,hostOnline:true,
  snapBuf:[],lastSeq:0,entSeq:0,predPress:{s:0,d:0,sp:0},
  peers:{},peer:null,transport:'firebase',baseStatus:'',pendingSnap:null,lastApply:0,fpsEma:60,lowFx:false,
- photon:{client:null,state:'off',retry:0},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50};
+ photon:{client:null,state:'off',retry:0},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50,dualUntil:0,modeSwitchAt:0,lastSnapSource:''};
 function transportSuffix(){
  if(net.mode==='single')return '';
- if(net.mode==='guest')return t(net.transport==='direct'?'rtcDirect':(net.transport==='photon'||net.transport==='fallback')?'rtcPhoton':'rtcConnecting');
+ if(net.mode==='guest')return t(net.transport==='direct'?'rtcDirect':net.transport==='photon'?'rtcPhoton':net.transport==='fallback'?'rtcFallback':'rtcConnecting');
  const ps=Object.values(net.peers);if(!ps.length)return '';
  if(ps.some(p=>p.state==='direct'))return t('rtcDirect');
- if(ps.every(p=>p.state==='fallback'||p.state==='photon'))return t('rtcPhoton');
+ if(ps.some(p=>p.state==='photon'))return t('rtcPhoton');
+ if(ps.every(p=>p.state==='fallback'))return t('rtcFallback');
  return t('rtcConnecting');
 }
 function netStatus(txt){
@@ -467,7 +468,7 @@ function setupChannel(ch,slot,isHost){
  ch.onopen=()=>peerDirect(slot,isHost);
  ch.onmessage=e=>{
   try{const m=JSON.parse(e.data);
-   if(m.k==='snap'&&net.mode==='guest')queueSnapshot(m.st);
+   if(m.k==='snap'&&net.mode==='guest')queueSnapshot(m.st,'direct');
    else if(m.k==='input'&&net.mode==='host'&&m.press)net.remote[slot]={held:m.held|0,press:m.press};
   }catch(err){}
  };
@@ -496,10 +497,10 @@ function startHostPeer(slot,pid){
  if(old)closePeerRecord(old,slot);
  const gen=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  const pc=new RTCPeerConnection({iceServers:RTC_ICE});
- const peer={pc,gen,pid,state:'connecting',fast:null,rel:null,attempts:((old&&old.attempts)||0)+1,timer:null};
+ const peer={pc,gen,pid,state:(net.transportMode!=='direct'&&photonJoined())?'photon':'connecting',fast:null,rel:null,attempts:((old&&old.attempts)||0)+1,timer:null};
  net.peers[slot]=peer;netStatus();
  const sig=roomRef().child('signal/p'+slot);
- sig.set({gen,hostId:net.myId,guestId:pid});
+ sig.set({gen,hostId:net.myId,guestId:pid,ts:Date.now()});
  peer.fast=pc.createDataChannel('fast',{ordered:false,maxRetransmits:0}); // 快照:不可靠低延遲,丟了等下一份
  peer.rel=pc.createDataChannel('rel',{ordered:true}); // 輸入/事件:可靠
  setupChannel(peer.fast,slot,true);setupChannel(peer.rel,slot,true);
@@ -514,9 +515,9 @@ function startHostPeer(slot,pid){
   const c=snap.val();if(c)pc.addIceCandidate(c).catch(()=>{});
  });
  pc.createOffer().then(o=>pc.setLocalDescription(o))
-  .then(()=>sig.child('offer').set({gen,sdp:pc.localDescription.sdp}))
+  .then(()=>sig.child('offer').set({gen,sdp:pc.localDescription.sdp,ts:Date.now()}))
   .catch(()=>peerFallback(slot,true));
- peer.timer=setTimeout(()=>{if(peer.state!=='direct')peerFallback(slot,true);},9000);
+ peer.timer=setTimeout(()=>{if(peer.state!=='direct'&&net.peers[slot]===peer)peerFallback(slot,true);},9000);
 }
 function watchGuestOffer(){
  // 退回後仍監聽新offer(房主重試/重連),收到新gen重建直連
@@ -530,13 +531,14 @@ function watchGuestOffer(){
   startGuestPeer();
  });
 }
-function startGuestPeer(){
+function startGuestPeer(force){
  if(net.mode!=='guest'||!net.db||net.transportMode==='photon'){if(net.transportMode==='photon'){net.transport=photonJoined()?'photon':'connecting';startPhoton();netStatus();}return;}
  if(!window.RTCPeerConnection){net.transport=photonJoined()?'photon':'fallback';net.peer={state:'fallback',attempts:2};startPhoton();netStatus();return;}
+ if(!force&&net.peer&&(net.peer.state==='connecting'||net.peer.state==='direct'))return;
  if(net.peer)closePeerRecord(net.peer,net.slot);
  const pc=new RTCPeerConnection({iceServers:RTC_ICE});
  const peer={pc,gen:null,state:'connecting',fast:null,rel:null,attempts:1,timer:null,pendingIce:[]};
- net.peer=peer;net.transport='connecting';netStatus();
+ net.peer=peer;if(net.transport!=='direct')net.transport=photonJoined()?'photon':'connecting';netStatus();
  const sig=roomRef().child('signal/p'+net.slot);
  pc.ondatachannel=e=>{
   if(e.channel.label==='fast')peer.fast=e.channel;else peer.rel=e.channel;
@@ -551,6 +553,8 @@ function startGuestPeer(){
  });
  sig.child('offer').on('value',snap=>{
   const o=snap.val();if(!o||o.gen===peer.gen)return;
+  if(o.ts&&net.modeSwitchAt&&o.ts<net.modeSwitchAt-1000)return; // 忽略切換前的舊offer,避免setRemoteDescription競態
+  if(peer.gen)return; // 已處理一份offer,新offer等fallback/watch重建
   peer.gen=o.gen;
   pc.setRemoteDescription({type:'offer',sdp:o.sdp})
    .then(()=>{for(const c of peer.pendingIce)pc.addIceCandidate(c).catch(()=>{});peer.pendingIce=[];return pc.createAnswer();})
@@ -558,7 +562,7 @@ function startGuestPeer(){
    .then(()=>sig.child('answer').set({gen:o.gen,sdp:pc.localDescription.sdp}))
    .catch(()=>peerFallback(net.slot,false));
  });
- peer.timer=setTimeout(()=>{if(peer.state!=='direct')peerFallback(net.slot,false);},9000);
+ peer.timer=setTimeout(()=>{if(peer.state!=='direct'&&net.peer===peer)peerFallback(net.slot,false);},9000);
 }
 
 // ===== Photon Realtime中繼備案(首爾kr,直連失敗取代Firebase快照退回) =====
@@ -582,7 +586,7 @@ function startPhoton(){
   };
   lbc.onJoinRoom=function(){
    net.photon.state='joined';net.photon.retry=0;
-   if(net.mode==='guest'&&net.transport!=='direct'&&net.transportMode!=='direct')net.transport='photon';
+   if(net.mode==='guest'&&net.transportMode!=='direct'&&net.transport!=='direct')net.transport='photon';
    if(net.mode==='host')for(const slot of Object.keys(net.peers))
     if(net.peers[slot].state==='fallback')net.peers[slot].state='photon';
    netStatus();if(net.mode==='host')pushSnapshot(true);
@@ -595,7 +599,7 @@ function startPhoton(){
   };
   lbc.onEvent=function(code,content){
    try{
-    if(code===1&&net.mode==='guest')queueSnapshot(JSON.parse(content));
+    if(code===1&&net.mode==='guest')queueSnapshot(JSON.parse(content),'photon');
     else if(code===2&&net.mode==='host'&&content&&content.press)
      net.remote[content.slot]={held:content.held|0,press:content.press};
    }catch(e){}
@@ -618,7 +622,15 @@ function closeAllPeers(){
  net.peer=null;net.transport='firebase';net.pendingSnap=null;stopPhoton();
 }
 // 客端快照合併節流:只保留最新一份,每幀最多套用一次,封包再密也不卡draw
-function queueSnapshot(st){net.pendingSnap=st;}
+function queueSnapshot(st,src){
+ if(net.mode==='guest'&&src){
+  net.lastSnapSource=src;
+  if(src==='photon'&&net.transport!=='direct'){if(net.transport!=='photon'){net.transport='photon';netStatus();}}
+  else if(src==='direct'&&net.transport!=='direct'){net.transport='direct';netStatus();}
+  else if(src==='firebase'&&net.transport!=='direct'&&net.transport!=='photon'){net.transport='fallback';netStatus();}
+ }
+ net.pendingSnap=st;
+}
 function flushPendingSnap(){
  if(!net.pendingSnap||net.mode!=='guest')return;
  const now=performance.now();
@@ -670,7 +682,7 @@ function leaveRoom(){
 
 function setTransportMode(mode,fromHost){
  if(!['auto','direct','photon'].includes(mode))return;
- net.transportMode=mode;applyNetLang();
+ net.transportMode=mode;net.modeSwitchAt=Date.now();net.dualUntil=performance.now()+15000;applyNetLang();
  if(net.mode==='host'&&net.db&&net.code&&!fromHost)
   try{roomRef().child('meta').update({transportMode:mode});}catch(e){}
  if(net.mode==='single')return;
@@ -685,11 +697,13 @@ function setTransportMode(mode,fromHost){
   else for(const i of[1,2]){const pl=net.players['p'+i];if(pl&&pl.online){delete net.peers[i];startHostPeer(i,pl.id);}}
  }else{ // auto
   startPhoton();
-  if(net.mode==='guest'&&net.transport!=='direct')startGuestPeer();
+  if(net.mode==='guest'){if(photonJoined()&&net.transport!=='direct')net.transport='photon';if(net.transport!=='direct')startGuestPeer(true);}
   else if(net.mode==='host')for(const i of[1,2]){const pl=net.players['p'+i];
-   if(pl&&pl.online&&(!net.peers[i]||net.peers[i].state==='photon')){delete net.peers[i];startHostPeer(i,pl.id);}}
+   if(pl&&pl.online&&(!net.peers[i]||net.peers[i].state!=='direct'))startHostPeer(i,pl.id);}
  }
+ if(net.mode==='guest'&&mode!=='direct'&&photonJoined()&&net.transport!=='direct')net.transport='photon';
  netStatus();
+ if(net.mode==='host'){pushSnapshot(true);for(const ms of[500,1500,3000])setTimeout(()=>pushSnapshot(true),ms);}
 }
 function createRoom(){
  if(!fbInit()){netStatus(t('netError'));return;}
@@ -779,7 +793,7 @@ function setupGuestListeners(){
  });
  roomRef().child('state').on('value',snap=>{
   if(net.transport==='direct'||net.transport==='photon')return; // 直連/Photon時不處理Firebase副本
-  const st=snap.val();if(st)queueSnapshot(st);
+  const st=snap.val();if(st)queueSnapshot(st,'firebase');
  });
 }
 function buildRoster(){
@@ -856,6 +870,7 @@ function pushSnapshot(force){
  // 頻率自適應:緩衝低升頻(上限60Hz),塞車降頻(下限20Hz)
  if(maxBuf>65536)net.snapHz=Math.max(20,net.snapHz-10);
  else if(maxBuf<8192&&net.snapHz<60)net.snapHz=Math.min(60,net.snapHz+2);
+ if(performance.now()<net.dualUntil&&net.transportMode!=='direct'&&photonJoined())needPhoton=true; // 切換過渡期雙送,新通道建立前不斷流(seq去重)
  if(needPhoton&&!photonSend(1,JSON.stringify(snap)))needFb=true;
  if(needFb)try{roomRef().child('state').set(snap);}catch(e){}
 }
