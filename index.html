@@ -222,7 +222,7 @@ function photonDiagSuffix(){
 function transportSuffix(){
  if(net.mode==='single')return '';
  if(net.mode==='guest'){
-  if(net.transport==='direct')return t('rtcDirect');
+  if(net.transport==='direct')return t('rtcDirect')+(net.photon.state==='failed'?photonDiagSuffix():'');
   if(net.transport==='photon'&&photonJoined())return photonDiagSuffix();
   // Photon模式/失敗時顯示階段或錯誤碼,不再只顯示[中繼]掩蓋根因
   if(net.transportMode==='photon'||net.photon.state==='failed'||net.photon.err)return photonDiagSuffix()||t('rtcConnecting');
@@ -230,7 +230,7 @@ function transportSuffix(){
   return t('rtcConnecting')+photonDiagSuffix();
  }
  const ps=Object.values(net.peers);
- if(ps.some(p=>p.state==='direct'))return t('rtcDirect');
+ if(ps.some(p=>p.state==='direct'))return t('rtcDirect')+(net.photon.state==='failed'?photonDiagSuffix():'');
  if(net.transportMode==='photon'||photonJoined()||net.photon.state!=='off')return photonDiagSuffix()||t('rtcConnecting');
  if(!ps.length)return '';
  if(ps.every(p=>p.state==='fallback'))return t('rtcFallback');
@@ -323,7 +323,7 @@ function watchPcState(pc,slot,isHost){
  };
 }
 function startHostPeer(slot,pid){
- if(net.mode!=='host'||!net.db||net.transportMode==='photon')return;
+ if(net.mode!=='host'||!net.db||(net.transportMode==='photon'&&net.photon.state!=='failed'))return;
  const old=net.peers[slot];
  if(old&&old.pid===pid&&(old.state==='connecting'||old.state==='direct'||old.state==='fallback'))return;
  if(!window.RTCPeerConnection){net.peers[slot]={state:'fallback',attempts:2,pid};netStatus();return;}
@@ -365,7 +365,7 @@ function watchGuestOffer(){
  });
 }
 function startGuestPeer(force){
- if(net.mode!=='guest'||!net.db||net.transportMode==='photon'){if(net.transportMode==='photon'){net.transport=photonJoined()?'photon':'connecting';startPhoton();netStatus();}return;}
+ if(net.mode!=='guest'||!net.db||(net.transportMode==='photon'&&net.photon.state!=='failed')){if(net.transportMode==='photon'){net.transport=photonJoined()?'photon':'connecting';startPhoton();netStatus();}return;}
  if(!window.RTCPeerConnection){net.transport=photonJoined()?'photon':'fallback';net.peer={state:'fallback',attempts:2};startPhoton();netStatus();return;}
  if(!force&&net.peer&&(net.peer.state==='connecting'||net.peer.state==='direct'))return;
  if(net.peer)closePeerRecord(net.peer,net.slot);
@@ -430,6 +430,16 @@ function photonScheduleRetry(delay){
   if(net.photon.state==='failed'){net.photon.state='off';net.photon.client=null;startPhoton();}
  },delay||3000);
 }
+function photonFallbackDirect(){
+ // Photon失敗:客人不得凍結,自動改走P2P直連(Firebase只做信令,不做快照)
+ if(net.mode==='guest'){
+  if(net.transport!=='direct'){net.transport='connecting';startGuestPeer(true);watchGuestOffer();}
+ }else if(net.mode==='host'){
+  for(const i of[1,2]){const pl=net.players['p'+i];
+   if(pl&&pl.online&&(!net.peers[i]||net.peers[i].state!=='direct')){delete net.peers[i];startHostPeer(i,pl.id);}}
+ }
+ netStatus();
+}
 async function startPhoton(){
  if(net.mode==='single'||!net.code||net.transportMode==='direct')return;
  if(photonJoined()||net.photon.state==='connecting')return;
@@ -449,7 +459,7 @@ async function startPhoton(){
   client.on('playerLeft',()=>{if(net.photon.client!==client)return;
    try{net.photon.actors=client.room?client.room.playerCount:0;}catch(e){}netStatus();});
   client.on('disconnected',({cause})=>{if(net.photon.client!==client||!alive())return;
-   if(!photonJoined()){net.photon.state='failed';photonSetDiag('disconnected',cause||'disc');photonScheduleRetry(3000);}});
+   if(!photonJoined()){net.photon.state='failed';photonSetDiag('disconnected',cause||'disc');photonFallbackDirect();photonScheduleRetry(3000);}});
   client.on('error',(e)=>{if(net.photon.client!==client)return;
    photonSetDiag('clientError',photonErrCode(e),String(e&&e.message||''));});
   client.onEvent(1,({data})=>{if(net.photon.client!==client||net.mode!=='guest')return;
@@ -458,10 +468,18 @@ async function startPhoton(){
   client.onEvent(2,({data})=>{if(net.photon.client!==client||net.mode!=='host')return;
    if(data&&data.press)net.remote[data.slot]={held:data.held|0,press:data.press};});
   photonSetDiag('connecting',0,'');
-  await client.connect();if(!alive())return;
-  photonSetDiag('regionKr',0,'');
-  try{await client.selectRegion('kr');}catch(e){photonSetDiag('regionFallback',photonErrCode(e),String(e&&e.message||''));}
-  if(!alive())return;
+  // 官方 select 模式是協調流程:availableRegions 與 connect 同時啟動,
+  // 拿到區域清單先 selectRegion('kr'),最後才等 connect 完成。
+  // 舊版先 await connect() 會死等 NameServer 選區 -> connectionFailed。
+  const regionsPromise=client.availableRegions();
+  const connectedPromise=client.connect();
+  connectedPromise.catch(()=>{}); // 避免未處理 rejection,真正錯誤在下方 await 拋出
+  const regions=await regionsPromise;if(!alive())return;
+  const codes=(regions||[]).map(r=>r&&r.code).filter(Boolean);
+  const chosen=codes.includes('kr')?'kr':(codes[0]||'kr');
+  photonSetDiag('region:'+chosen,0,'');
+  await client.selectRegion(chosen);if(!alive())return;
+  await connectedPromise;if(!alive())return;
   photonSetDiag('joining',0,'');
   const room=await client.joinOrCreateRoom(photonRoomName(),{maxPlayers:3,isOpen:true,isVisible:false});
   if(!alive())return;
@@ -477,7 +495,7 @@ async function startPhoton(){
   net.photon.state='failed';net.photon.retry++;
   photonSetDiag('failed',photonErrCode(e),String(e&&e.message||e));
   try{if(net.photon.client)net.photon.client.dispose();}catch(_){}
-  net.photon.client=null;photonScheduleRetry(4000);
+  net.photon.client=null;photonFallbackDirect();photonScheduleRetry(4000);
  }
 }
 function stopPhoton(){
@@ -746,7 +764,12 @@ function pushSnapshot(force){
  if(maxBuf>65536)net.snapHz=Math.max(20,net.snapHz-10);
  else if(maxBuf<8192&&net.snapHz<60)net.snapHz=Math.min(60,net.snapHz+2);
  if(performance.now()<net.dualUntil&&net.transportMode!=='direct'&&photonJoined())needPhoton=true; // 切換過渡期雙送,新通道建立前不斷流(seq去重)
- if(needPhoton&&!photonSend(1,JSON.stringify(snap)))needFb=true;
+ if(needPhoton&&!photonSend(1,JSON.stringify(snap))){
+  if(net.transportMode==='photon'&&net.photon.state==='failed'){
+   // Photon失敗已自動改P2P:直連建立中不寫Firebase快照;直連也耗盡才最後退回,避免客人凍結
+   needFb=guests.every(slot=>{const pr=net.peers[slot];return pr&&pr.state==='fallback'&&(pr.attempts||0)>=2;});
+  }else needFb=true;
+ }
  if(needFb)try{roomRef().child('state').set(snap);}catch(e){}
 }
 function asArray(v){if(!v)return[];return Array.isArray(v)?v:Object.keys(v).sort((a,b)=>a-b).map(k=>v[k]);}
