@@ -326,6 +326,8 @@ const I18N={
  rtcDirect:{zh:'　[直連成功]',ko:'　[직접 연결 성공]'},
  rtcFallback:{zh:'　[中繼]',ko:'　[중계]'},
  rtcPhoton:{zh:'　[Photon中繼]',ko:'　[Photon 중계]'},
+ rtcPhotonDiag:{zh:'　[Photon:{x}]',ko:'　[Photon:{x}]'},
+ rtcPhotonFail:{zh:'　[Photon失敗:{x}]',ko:'　[Photon 실패:{x}]'},
  netMode:{zh:'連線模式: ',ko:'연결 모드: '},
  modeAuto:{zh:'自動(直連優先)',ko:'자동(직접 연결 우선)'},
  modeDirect:{zh:'P2P直連',ko:'P2P 직접 연결'},
@@ -393,13 +395,29 @@ const net={mode:'single',code:null,slot:0,ready:false,roster:null,stage:1,startS
  lastSnap:0,lastInput:0,lastHeld:-1,press:{s:0,d:0,sp:0},snapSeq:0,lastSel:-1,hostOnline:true,
  snapBuf:[],lastSeq:0,entSeq:0,predPress:{s:0,d:0,sp:0},
  peers:{},peer:null,transport:'firebase',baseStatus:'',pendingSnap:null,lastApply:0,fpsEma:60,lowFx:false,
- photon:{client:null,state:'off',retry:0},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50,dualUntil:0,modeSwitchAt:0,lastSnapSource:''};
+ photon:{client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0},transportMode:'auto',snapHz:30,interpMs:80,lastSnapAt:0,gapEma:50,dualUntil:0,modeSwitchAt:0,lastSnapSource:''};
+function photonDiagSuffix(){
+ const ph=net.photon;
+ if(photonJoined())return t('rtcPhoton').replace(']',':'+(ph.actors||'?')+'人]');
+ if(net.transportMode==='direct')return '';
+ if(ph.state==='failed'||ph.err)return t('rtcPhotonFail').replace('{x}',(ph.err||ph.phase||'err'));
+ if(ph.state==='connecting')return t('rtcPhotonDiag').replace('{x}',ph.phase||'connecting');
+ return '';
+}
 function transportSuffix(){
  if(net.mode==='single')return '';
- if(net.mode==='guest')return t(net.transport==='direct'?'rtcDirect':net.transport==='photon'?'rtcPhoton':net.transport==='fallback'?'rtcFallback':'rtcConnecting');
- const ps=Object.values(net.peers);if(!ps.length)return '';
+ if(net.mode==='guest'){
+  if(net.transport==='direct')return t('rtcDirect');
+  if(net.transport==='photon'&&photonJoined())return photonDiagSuffix();
+  // Photon模式/失敗時顯示階段或錯誤碼,不再只顯示[中繼]掩蓋根因
+  if(net.transportMode==='photon'||net.photon.state==='failed'||net.photon.err)return photonDiagSuffix()||t('rtcConnecting');
+  if(net.transport==='fallback')return t('rtcFallback')+photonDiagSuffix();
+  return t('rtcConnecting')+photonDiagSuffix();
+ }
+ const ps=Object.values(net.peers);
  if(ps.some(p=>p.state==='direct'))return t('rtcDirect');
- if(ps.some(p=>p.state==='photon'))return t('rtcPhoton');
+ if(net.transportMode==='photon'||photonJoined()||net.photon.state!=='off')return photonDiagSuffix()||t('rtcConnecting');
+ if(!ps.length)return '';
  if(ps.every(p=>p.state==='fallback'))return t('rtcFallback');
  return t('rtcConnecting');
 }
@@ -568,52 +586,121 @@ function startGuestPeer(force){
 // ===== Photon Realtime中繼備案(首爾kr,直連失敗取代Firebase快照退回) =====
 const PHOTON_APP_ID='fe219edd-9542-4788-8e8e-27d246994981';
 function photonJoined(){return net.photon.state==='joined'&&net.photon.client&&net.photon.client.isJoinedToRoom();}
+function photonRoomName(){return 'boom-'+String(net.code||'').toUpperCase();}
+function photonPhaseName(state){
+ try{const S=Photon.LoadBalancing.LoadBalancingClient.State;
+  for(const k of Object.keys(S))if(S[k]===state)return k;}catch(e){}
+ return 'state'+state;
+}
+function photonSetDiag(phase,err,msg){
+ net.photon.phase=phase||net.photon.phase;
+ if(err!==undefined)net.photon.err=err||0;
+ if(msg!==undefined)net.photon.errMsg=msg||'';
+ netStatus();
+}
+function photonJoinOrCreate(lbc){
+ // 官方joinRoom(room,{createIfNotExists:true},createOptions):誰先到誰建房,另一方加入。
+ // 舊版房主create+客人join:客人先到Master時房不存在回32758,但該錯誤走
+ // onOperationResponse而非onError,舊重試永遠不觸發,客人卡在JoinedLobby。
+ net.photon.lastTry=Date.now();
+ let ok=false;
+ try{ok=lbc.joinRoom(photonRoomName(),{createIfNotExists:true},{maxPlayers:3,isOpen:true,isVisible:false});}catch(e){ok=false;}
+ photonSetDiag(ok?'joining':'joinCallFailed',ok?0:'join');
+ return ok;
+}
+function photonScheduleRetry(lbc,delay){
+ if(net.photon.timer)clearTimeout(net.photon.timer);
+ net.photon.timer=setTimeout(()=>{
+  net.photon.timer=null;
+  if(net.photon.client!==lbc||net.mode==='single'||!net.code||net.transportMode==='direct'||photonJoined())return;
+  let st=null;try{st=lbc.state();}catch(e){}
+  const S=(typeof Photon!=='undefined'&&Photon.LoadBalancing)?Photon.LoadBalancing.LoadBalancingClient.State:{};
+  if(st===S.JoinedLobby){photonJoinOrCreate(lbc);photonScheduleRetry(lbc,3000);}
+  else if(st===S.Error||st===S.Disconnected||net.photon.state==='failed'){
+   // 連線層錯誤:丟棄舊client重新連NameServer/Master
+   try{lbc.disconnect();}catch(e){}
+   net.photon.client=null;net.photon.state='off';startPhoton();
+  }else photonScheduleRetry(lbc,3000); // connecting中,看門狗續盯
+ },delay||2500);
+}
 function startPhoton(){
- if(net.mode==='single'||!net.code||net.transportMode==='direct'||net.photon.state==='connecting'||net.photon.state==='joined')return;
- if(typeof Photon==='undefined'||!Photon.LoadBalancing){net.photon.state='failed';return;}
+ if(net.mode==='single'||!net.code||net.transportMode==='direct')return;
+ if(net.photon.state==='joined'&&photonJoined())return;
+ if(net.photon.state==='connecting'&&net.photon.client){photonScheduleRetry(net.photon.client,1500);return;}
+ if(typeof Photon==='undefined'||!Photon.LoadBalancing){net.photon.state='failed';photonSetDiag('sdkMissing','sdk');return;}
  try{
   const lbc=new Photon.LoadBalancing.LoadBalancingClient(Photon.ConnectionProtocol.Wss,PHOTON_APP_ID,'1.0');
-  net.photon.client=lbc;net.photon.state='connecting';
+  net.photon.client=lbc;net.photon.state='connecting';net.photon.retry=0;net.photon.err=0;net.photon.errMsg='';net.photon.actors=0;
+  photonSetDiag('connecting',0,'');
   lbc.onStateChange=function(state){
+   if(net.photon.client!==lbc)return;
    const S=Photon.LoadBalancing.LoadBalancingClient.State;
-   if(state===S.JoinedLobby){
-    const room='boom-'+net.code;
-    if(net.mode==='host')lbc.createRoom(room,{maxPlayers:3});
-    else lbc.joinRoom(room);
-   }else if(state===S.Disconnected||state===S.Error){
-    if(net.photon.state!=='joined')net.photon.state='failed';
+   photonSetDiag(photonPhaseName(state));
+   if(state===S.JoinedLobby){net.photon.state='connecting';photonJoinOrCreate(lbc);}
+   else if(state===S.Joined){net.photon.state='joined';}
+   else if(state===S.Disconnected||state===S.Error){
+    if(!photonJoined()){net.photon.state='failed';photonScheduleRetry(lbc,2500);}
    }
   };
-  lbc.onJoinRoom=function(){
-   net.photon.state='joined';net.photon.retry=0;
+  lbc.onJoinRoom=function(createdByMe){
+   if(net.photon.client!==lbc)return;
+   net.photon.state='joined';net.photon.retry=0;net.photon.err=0;net.photon.errMsg='';
+   try{net.photon.actors=lbc.myRoomActorCount();}catch(e){net.photon.actors=1;}
+   photonSetDiag(createdByMe?'joinedCreated':'joined',0,'');
    if(net.mode==='guest'&&net.transportMode!=='direct'&&net.transport!=='direct')net.transport='photon';
    if(net.mode==='host')for(const slot of Object.keys(net.peers))
-    if(net.peers[slot].state==='fallback')net.peers[slot].state='photon';
+    if(net.peers[slot].state==='fallback'||net.peers[slot].state==='connecting')net.peers[slot].state='photon';
    netStatus();if(net.mode==='host')pushSnapshot(true);
   };
-  lbc.onError=function(){
-   // 客人加入時房主Photon房可能未建好,重試join
-   if(net.mode==='guest'&&net.photon.state==='connecting'&&net.photon.retry<10){
-    net.photon.retry++;setTimeout(()=>{try{lbc.joinRoom('boom-'+net.code);}catch(e){}},2000);
-   }else if(net.photon.state!=='joined')net.photon.state='failed';
+  lbc.onActorJoin=function(){
+   if(net.photon.client!==lbc)return;
+   try{net.photon.actors=lbc.myRoomActorCount();}catch(e){}
+   netStatus();if(net.mode==='host')pushSnapshot(true);
+  };
+  lbc.onActorLeave=function(){
+   if(net.photon.client!==lbc)return;
+   try{net.photon.actors=lbc.myRoomActorCount();}catch(e){}
+   netStatus();
+  };
+  lbc.onOperationResponse=function(errorCode,errorMsg,opCode){
+   if(net.photon.client!==lbc||!errorCode)return;
+   // JoinGame/CreateGame失敗(32758房不存在/32766房已存在/32765滿/32757CCU)走這裡,不是onError
+   net.photon.retry++;
+   photonSetDiag('op'+opCode,errorCode,errorMsg||'');
+   if(!photonJoined()){net.photon.state='connecting';photonScheduleRetry(lbc,1800);}
+  };
+  lbc.onError=function(errorCode,errorMsg){
+   if(net.photon.client!==lbc)return;
+   photonSetDiag('peerError',errorCode||'peer',errorMsg||'');
+   if(!photonJoined()){net.photon.state='failed';photonScheduleRetry(lbc,2500);}
   };
   lbc.onEvent=function(code,content){
    try{
-    if(code===1&&net.mode==='guest')queueSnapshot(JSON.parse(content),'photon');
-    else if(code===2&&net.mode==='host'&&content&&content.press)
+    if(code===1&&net.mode==='guest'){
+     const st=typeof content==='string'?JSON.parse(content):content;
+     if(st)queueSnapshot(st,'photon');
+    }else if(code===2&&net.mode==='host'&&content&&content.press)
      net.remote[content.slot]={held:content.held|0,press:content.press};
-   }catch(e){}
+   }catch(e){photonSetDiag('eventParse','parse',String(e&&e.message||e));}
   };
-  lbc.connectToRegionMaster('kr');
- }catch(e){net.photon.state='failed';}
+  const started=lbc.connectToRegionMaster('kr');
+  photonSetDiag(started?'nameServer':'connectCallFailed',started?0:'connect');
+  photonScheduleRetry(lbc,4000);
+ }catch(e){net.photon.state='failed';photonSetDiag('exception','exc',String(e&&e.message||e));}
 }
 function stopPhoton(){
+ if(net.photon.timer)clearTimeout(net.photon.timer);
  try{if(net.photon.client)net.photon.client.disconnect();}catch(e){}
- net.photon={client:null,state:'off',retry:0};
+ net.photon={client:null,state:'off',retry:0,phase:'off',err:0,errMsg:'',actors:0,timer:null,lastTry:0};
 }
 function photonSend(code,content){
  if(!photonJoined())return false;
- try{net.photon.client.raiseEvent(code,content,{receivers:0});return true;}catch(e){return false;}
+ try{
+  const receivers=(typeof Photon!=='undefined'&&Photon.LoadBalancing&&Photon.LoadBalancing.Constants)
+   ?Photon.LoadBalancing.Constants.ReceiverGroup.Others:0;
+  net.photon.client.raiseEvent(code,content,{receivers,cache:0});
+  return true;
+ }catch(e){photonSetDiag('raiseEvent','send',String(e&&e.message||e));return false;}
 }
 function closeAllPeers(){
  for(const slot of Object.keys(net.peers))closePeerRecord(net.peers[slot],slot);
@@ -687,7 +774,7 @@ function setTransportMode(mode,fromHost){
   try{roomRef().child('meta').update({transportMode:mode});}catch(e){}
  if(net.mode==='single')return;
  if(mode==='photon'){
-  for(const slot of Object.keys(net.peers)){closePeerRecord(net.peers[slot],slot);net.peers[slot]={state:'photon',attempts:0};}
+  for(const slot of Object.keys(net.peers)){closePeerRecord(net.peers[slot],slot);net.peers[slot]={state:photonJoined()?'photon':'connecting',attempts:0};}
   if(net.peer){closePeerRecord(net.peer,net.slot);net.peer={state:'fallback',attempts:0};}
   if(net.mode==='guest')net.transport=photonJoined()?'photon':'connecting';
   startPhoton();
@@ -2724,5 +2811,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,loop,get loopErr(){return loopErr},slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes}};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes}};
 </script></body></html>
