@@ -2026,7 +2026,6 @@ function localInput(){
  return{l:keys['ArrowLeft']?1:0,r:keys['ArrowRight']?1:0,u:keys['ArrowUp']?1:0,dn:keys['ArrowDown']?1:0,a:(keys['a']||keys['KeyA'])?1:0,s:(heldKeys['s']||heldKeys['KeyS'])?1:0,d:(heldKeys['d']||heldKeys['KeyD'])?1:0,sp:(heldKeys[' ']||heldKeys['Space'])?1:0};
 }
 function updateHero(h,dt,inp,press){
- if(h.silenceT>0){h.silenceT=Math.max(0,h.silenceT-dt);if(h.silenceT<=0)floats.push({x:h.x+17,y:h.y-34,txt:t('silenceEnd'),t:1.2,c:'#7dff8a'});}
  if(h.dead)return;
  h.input=inp;
  if(h.kind==='simon'&&h.simonOpen&&h.control!=='ai'){const c=h.simonCursor;let nc=c;if(inp.l&&c%3>0)nc=c-1;if(inp.r&&c%3<2)nc=c+1;if(inp.u&&c>=3)nc=c-3;if(inp.dn&&c<6)nc=c+3;if(nc!==c&&!h._curCd){h.simonCursor=nc;h._curCd=0.18;playSE('simonget',0.3);}h._curCd=Math.max(0,(h._curCd||0)-dt);h.vx=0;}
@@ -3113,6 +3112,7 @@ function update(dt){
  for(const h of heroes()){
   for(const k in h.cd)h.cd[k]=Math.max(0,h.cd[k]-dt*(h.cdMulT>0?1.33:1)*(h.kind==='lee'?1+0.1*(h.stack||0):1));
   h.invuln=Math.max(0,h.invuln-dt);h.shield=Math.max(0,h.shield-dt);h.starT=Math.max(0,(h.starT||0)-dt);
+  if(h.silenceT>0){h.silenceT=Math.max(0,h.silenceT-dt);if(h.silenceT<=0)floats.push({x:h.x+17,y:h.y-34,txt:t('silenceEnd'),t:1.2,c:'#7dff8a'});} // 沉默遞減放主迴圈:AI隊友也恢復(舊版只在updateHero,AI永久沉默)
   h.magnetT=Math.max(0,h.magnetT-dt);h.laserT=Math.max(0,h.laserT-dt);
   if(h.spinT>0){h.spinT-=dt;h.invuln=Math.max(h.invuln,0.2);
    if(Math.random()<dt*30)parts.push({x:h.x+17+(Math.random()-0.5)*90,y:h.y+26+(Math.random()-0.5)*90,vx:0,vy:-40,t:0.3,c:'#7ee7ff'});}
