@@ -1199,7 +1199,7 @@ function startGame(st,roster,mySlot){
  const mi=(mySlot!==undefined?mySlot:0);
  player=team[mi];allies=team.filter((h,i)=>i!==mi);
  if(team.some(h=>h.kind==='tetromino'))for(const h of team){h.maxHearts+=1;h.hearts+=1;h.baseMax+=1;}
- const bhp=(stage===8?130000:stage===7?105000:stage===6?95000:stage===5?75000:stage===4?55000:stage===3?35000:stage===2?15000:9300)*(1+(round-1)*0.35); // 使用者指定血量 2026-12-31
+ const bhp=(stage===8?70000:stage===7?60000:stage===6?50000:stage===5?40000:stage===4?30000:stage===3?20000:stage===2?12000:9300)*(1+(round-1)*0.35); // 使用者指定血量 2026-12-31
  boss={x:stage>=5?1050:1450,y:stage>=5?500:stage===4?470:stage===3?490:stage===2?500:470,w:stage===4?170:stage===7?150:stage>=5?130:150,h:stage===4?170:stage>=5?140:150,vx:0,vy:0,hp:bhp,maxhp:bhp,
   kind:stage===8?'metaknight':stage===7?'tank':stage===6?'popo':stage===5?'charlie':stage===4?'bowser':stage===3?'bomberman':stage===2?'bubblun':'pacman',
   name:stage===8?'META KNIGHT':stage===7?'TANK':stage===6?'POPO':stage===5?'CHARLIE':stage===4?'BOWSER':stage===3?'BOMBERMAN':stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:stage>=5?500:stage===3?490:500,mp:0,mpBanT:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0,powerUp:false,rotA:0,freezeT:0,shellT:0,chargeT:0,submerged:false,atkIdx:0,mount:null,invuln:false,n:0,phaseT:0,tx:0,ty:0,flagX:0,climbLine:0,animT:0,aimA:Math.PI,laserA:Math.PI,spinA:0,upgrade:false,timeAtk:false,timeAtkT:0,deathT:0,tornadoD:0,counterT:0,counterTarget:null,hiddenBoss:false,bombX:0,dir:-1,weakT:0,confuseT:0,confuseImmuneT:0,shockT:0,shockOwner:null,lureX:null};
