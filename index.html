@@ -929,6 +929,7 @@ function applySnapshot(st){
   Object.assign(f,sf,{frames:asArray(sf.frames),src:heroAt(sf.srcIdx)});f.t=keepT;return f;});
  bombs=asArray(st.bombs).map(b=>Object.assign({},b,{src:heroAt(b.srcIdx)}));
  brokenTiles=asArray(st.brokenTiles);clouds=asArray(st.clouds);if(stage>=5)setStageLayoutKeep(stage);
+ if(stage===6&&boss&&boss.kind==='popo'&&boss.ultT>0)platforms=[]; // CLIMB TIME客端同步:冰磚全消失,只剩雲
  warns=asArray(st.warns);beams=asArray(st.beams);pipes=asArray(st.pipes);
  pickups=asArray(st.pickups);portals=asArray(st.portals);seals=asArray(st.seals);crevasses=asArray(st.crevasses);healFishes=asArray(st.healFishes);
  flowers=asArray(st.flowers).map(f=>({x:f.x,y:f.y,red:!!f.red,t:f.t,blockT:0}));
@@ -2099,7 +2100,9 @@ function updatePlayer(dt){
  if(press.sp){keys[' ']=false;keys['Space']=false;}
 }
 function updateAI(h,dt){
- if(h.dead){h.revive-=dt;if(h.revive<=0){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.x=player.x+60;h.y=player.y-80;h.invuln=2;}return;}
+ if(h.dead){h.revive-=dt;if(h.revive<=0){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.invuln=2;
+   if(boss&&boss.kind==='popo'&&boss.ultT>0&&clouds[0]){h.x=clouds[0].x+clouds[0].w/2-17;h.y=clouds[0].y-h.h;h.vx=0;h.vy=0;}
+   else{h.x=player.x+60;h.y=player.y-80;}}return;}
  h.aiT-=dt;
  h.input={l:0,r:0,u:0,dn:0,a:0};
  const crev=crevasses.find(c=>c.t>0.4);
@@ -2128,6 +2131,26 @@ function updateAI(h,dt){
    if(plat){const toL=(h.x+17)-plat.x,toR=(plat.x+plat.w)-(h.x+17);
     h.vx=(toL<toR?-1:1)*380;h.face=h.vx>0?1:-1;}
   }
+  physics(h,dt);return;
+ }
+ // CLIMB TIME:AI踩雲往上爬到旗幟(冰磚消失,追Boss會掉水)
+ if(boss&&boss.kind==='popo'&&boss.ultT>0&&clouds.length){
+  const feet=h.y+h.h;
+  let tgt=h.climbTgt||null;
+  if(h.onGround){tgt=null;for(const c of clouds)if(c.y<feet-8&&(!tgt||c.y>tgt.y))tgt=c; // 只鎖上一層雲,不跳層
+   if(h.climbTgt!==tgt){h.climbTgt=tgt;h.climbWait=0.9;h.climbVx=null;}} // 每層停頓一下慢慢爬
+  else if(!tgt||(h.vy>350&&feet>tgt.y+20)){tgt=null;for(const c of clouds)if(c.y>feet-8&&(!tgt||c.y<tgt.y))tgt=c;h.climbTgt=tgt;} // 沒踩中:改接下方的雲
+  h.climbWait=Math.max(0,(h.climbWait||0)-dt);
+  const tx=tgt?tgt.x+tgt.w/2:boss.flagX,dx=tx-(h.x+17);
+  if(h.onGround)h.vx=0; // 站穩跟雲漂移等跳,不走動掉下雲(雲同速,相對距離不變)
+  else if(tgt&&feet<tgt.y&&Math.abs(dx)<70)h.vx=tgt.vx||0; // 在目標雲上方就跟著雲走,等落下
+  else if(h.climbVx!==undefined&&h.climbVx!==null)h.vx=h.climbVx; // 彈道飛行,不亂修正
+  else h.vx=(tgt?tgt.vx||0:0)+clamp(dx*3,-260,260);
+  if(Math.abs(dx)>12)h.face=dx>0?1:-1;
+  if(h.onGround&&tgt&&tgt.y<feet-8&&Math.abs(dx)<280&&h.climbWait<=0){
+   const _t=(500+Math.sqrt(500*500-2*2200*(feet-tgt.y)))/2200; // 落到目標雲高度的飛行時間
+   h.climbVx=clamp((tx+(tgt.vx||0)*_t-(h.x+17))/_t,-620,620); // 算好落點再跳
+   h.vy=-500;h.onGround=false;} // AI小跳慢慢爬,不跳層衝旗
   physics(h,dt);return;
  }
  // 躲警告區
@@ -2899,10 +2922,14 @@ function bossUltimate(){
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultCharlie'),t:1.8,c:'#ff9d5c'});
  }else if(boss.kind==='popo'){
   boss.invuln=true;boss.submerged=true;boss.state='chase';boss.ultPhase=0;boss.flagX=300+Math.random()*(WORLD-600);
-  boss.climbLine=700;clouds=[];projs=projs.filter(q=>q.friendly);
-  for(let i=0;i<11;i++)clouds.push({x:200+Math.random()*(WORLD-560),y:560-i*40,w:190,h:26,vx:(i%2?-1:1)*(45+Math.random()*45)});
+  boss.climbLine=700;projs=projs.filter(q=>q.friendly);
+  platforms=[]; // CLIMB TIME:原本三層冰磚地板全部消失,只剩雲平台(結束時setStageLayoutKeep(6)返還)
+  clouds=[{x:WORLD/2-260,y:600,w:520,h:26,vx:0,start:true}]; // 起點大雲:全員落腳,不會一開始掉水
+  let _cx=WORLD/2;
+  for(let i=0;i<11;i++){_cx=clamp(_cx+(Math.random()-0.5)*440,300,WORLD-300); // 相鄰雲水平差<=220,跳得到
+   clouds.push({x:_cx-95,y:560-i*36,w:190,h:26,vx:45});} // 全部同向同速慢慢漂移,相鄰雲相對位置不變,爬得上去
   clouds.push({x:clamp(boss.flagX-170,40,WORLD-380),y:150,w:340,h:26,vx:0,top:true});brokenTiles=[];
-  for(const h of heroes()){h.x=200+Math.random()*(WORLD-440);h.y=560;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1.5);}
+  heroes().forEach((h,i)=>{h.x=WORLD/2-137+i*120;h.y=548;h.vx=0;h.vy=0;h.climbTgt=null;h.climbWait=0;h.climbVx=null;h.invuln=Math.max(h.invuln,1.5);}); // 站在起點雲上(y600-52)
   bossSE('bonus',0.6);
   floats.push({x:WORLD/2,y:200,txt:t('climbTime'),t:2,c:'#7ee7ff'});
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultPopo'),t:1.8,c:'#ff9d5c'});
@@ -2944,12 +2971,17 @@ function updateBossUlt(dt){
    if(Math.random()<0.7)projs.push({x:80+Math.random()*(WORLD-160),y:640,vx:(Math.random()-0.5)*120,vy:-260,r:10,dmg:0,friendly:false,kind:'bgheart',img:'HeartBullet',pw:26,ph:24,life:3});}
   if(boss.ultT<=0){boss.invuln=false;boss.y=500;}
  }else if(boss.kind==='popo'){
-  // Ultimate CLIMB TIME:11朵移動雲平台+旗幟+上升捲動線,到旗或超時結束
-  for(const c of clouds){c.x+=c.vx*dt;if(c.x<40||c.x>WORLD-c.w-40)c.vx*=-1;c.x=clamp(c.x,40,WORLD-c.w-40);}
+  // Ultimate CLIMB TIME:冰磚全消失,起點雲+11朵慢慢移動的雲+終點平台,到旗或超時結束返還地形
+  platforms=[];
+  {let _flip=false;for(const c of clouds){c.x+=c.vx*dt;if(c.vx&&(c.x<40||c.x>WORLD-c.w-40))_flip=true;}
+  if(_flip)for(const c of clouds)if(c.vx)c.vx*=-1; // 任一朵到邊全體一起轉向,保持隊形
+  for(const c of clouds)c.x=clamp(c.x,40,WORLD-c.w-40);}
   if(boss.ultT<34)boss.climbLine-=dt*15;
   for(const h of alive){
    if(Math.abs(h.x+17-boss.flagX)<120&&h.y<160)boss.ultT=Math.min(boss.ultT,0.01);
-   if(h.y+h.h>boss.climbLine&&boss.climbLine<690)hurtHero(h,99,0);}
+   if(h.y+h.h>700){hurtHero(h,99,0); // 掉出雲外落水
+    if(!h.dead&&clouds[0]){h.x=clouds[0].x+clouds[0].w/2-17;h.y=clouds[0].y-h.h;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1);}} // 護盾/無敵擋下時送回起點雲,不無限掉落
+   else if(h.y+h.h>boss.climbLine&&boss.climbLine<690)hurtHero(h,99,0);}
   if(boss.ultT<=0){boss.invuln=false;boss.submerged=false;clouds=[];brokenTiles=[];boss.x=WORLD-320;boss.y=500;boss.climbLine=0;setStageLayoutKeep(6);
    for(const h of heroes())if(!h.dead){h.x=clamp(h.x,60,WORLD-90);h.y=540;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1.5);}}
  }else if(boss.kind==='bowser'){
@@ -3150,7 +3182,8 @@ function update(dt){
    const aa=Math.atan2(boss.y+boss.h/2-(h.y+20),boss.x+boss.w/2-(h.x+17));
    spawnProj(h,{vx:Math.cos(aa)*720,vy:Math.sin(aa)*720,dmg:12,img:'fx_airshooter1',frames:['fx_airshooter1','fx_airshooter2','fx_airshooter3'],kind:'gen',pw:52,ph:52,r:15,life:1.8});}
   h.atkAnim=Math.max(0,h.atkAnim-dt);h.anim+=dt*(Math.abs(h.vx)>20?10:3);
-  if(h.dead&&net.mode!=='single'){h.revive-=dt;if(h.revive<=0&&state==='play'){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.x=300;h.y=480;h.invuln=2;}}
+  if(h.dead&&net.mode!=='single'){h.revive-=dt;if(h.revive<=0&&state==='play'){h.dead=false;h.hearts=Math.ceil(h.maxHearts/2);h.invuln=2;
+   if(boss&&boss.kind==='popo'&&boss.ultT>0&&clouds[0]){h.x=clouds[0].x+clouds[0].w/2-17;h.y=clouds[0].y-h.h;h.vx=0;h.vy=0;}else{h.x=300;h.y=480;}}}
   if(h.windup>0){h.windup-=dt;if(h.windup<=0){
    if(h.windupStar){spawnProj(h,{vx:h.face*700,vy:0,dmg:140,img:'fx_dedestar',kind:'gen',spin:8,pw:64,ph:64,r:22,life:2.5});h.vx=-h.face*320;}
    else{slashes.push({src:h,face:h.face,t:0,life:0.3,color:'#ffd24d'});
@@ -3458,44 +3491,6 @@ function update(dt){
     hurtHero(h,0.5*bossDmgMul(),Math.sign(h.x-b.x)*460);
   }else explode(b);}}
  bombs=bombs.filter(b=>b.t>0);
- if(boss&&boss.kind==='tank'){
-  const bcx=boss.x+boss.w/2,bcy=boss.y+boss.h/2;
-  if(boss.state==='tankbigaim'||boss.state==='tankcirclewarn'||boss.state==='tanktimeup'){
-   const tx2=boss.state==='tankcirclewarn'?boss.tx:bcx+Math.cos(boss.aimA)*1100;
-   const ty2=boss.state==='tankcirclewarn'?boss.ty:bcy+Math.sin(boss.aimA)*1100;
-   ctx.strokeStyle='rgba(255,82,82,0.9)';ctx.lineWidth=4;ctx.setLineDash([18,14]);
-   ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(tx2,ty2);ctx.stroke();ctx.setLineDash([]);
-   drawImg('WarningEffect',tx2-46,ty2-40,92,79);}
-  if(boss.state==='tanklaserwarn'||boss.state==='tanklaser'){
-   const lx=bcx+Math.cos(boss.laserA)*1500,ly=bcy+Math.sin(boss.laserA)*1500;
-   if(boss.state==='tanklaserwarn'){ctx.strokeStyle='rgba(255,82,82,0.85)';ctx.lineWidth=4;ctx.setLineDash([18,14]);
-    ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();ctx.setLineDash([]);}
-   else{ctx.strokeStyle='rgba(126,231,255,0.55)';ctx.lineWidth=boss.upgrade?64:46;
-    ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();
-    ctx.strokeStyle='#ffffff';ctx.lineWidth=16;ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();
-    drawImg(['fx_tankthunder1','fx_tankthunder2','fx_tankthunder3'][Math.floor(time*10)%3],lx-95,ly-95,190,190);}}
-  if(boss.state==='tankfullwarn'){ // 全場爆炸牆推進預警線
-   for(let i=0;i<7;i++){const lx=bcx+boss.dir*(90+i*115);
-    ctx.strokeStyle='rgba(255,230,80,'+(0.75-i*0.09)+')';ctx.lineWidth=5;
-    ctx.beginPath();ctx.moveTo(lx,120);ctx.lineTo(lx,660);ctx.stroke();}}
-  if(boss.state==='tankfull'){ctx.fillStyle='rgba(255,120,40,0.35)';ctx.fillRect(boss.bombX-58,120,116,540);}
-  if(boss.state==='tankcirclewarn')drawImg('fx_target',boss.tx-45,boss.ty-45,90,90);
- }
- if(boss&&boss.kind==='metaknight'){
-  const bcx=boss.x+boss.w/2,bcy=boss.y+boss.h/2;
-  if(boss.state==='mkdashwarn'){ctx.strokeStyle='rgba(255,82,82,0.9)';ctx.lineWidth=5;ctx.setLineDash([18,14]);
-   ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(boss.tx,bcy);ctx.stroke();ctx.setLineDash([]);}
-  if(boss.state==='mkcursewarn'){ // 詛咒斬擊網預警:垂直/水平/斜線
-   ctx.strokeStyle='rgba(199,146,255,0.4)';ctx.lineWidth=26;
-   for(let x=180;x<WORLD;x+=240){ctx.beginPath();ctx.moveTo(x,80);ctx.lineTo(x,660);ctx.stroke();}
-   ctx.strokeStyle='rgba(199,146,255,0.28)';
-   for(const ly of[200,340,470,600]){ctx.beginPath();ctx.moveTo(0,ly);ctx.lineTo(WORLD,ly);ctx.stroke();}
-   ctx.strokeStyle='rgba(255,82,82,0.25)';
-   for(let x=-400;x<WORLD+400;x+=360){ctx.beginPath();ctx.moveTo(x,660);ctx.lineTo(x+620,60);ctx.stroke();}}
-  if(boss.ultT>0&&boss.tornadoD>0)for(const sgn of[-1,1]){const tx2=WORLD/2+sgn*boss.tornadoD;
-   drawImg(['fx_mktornado1','fx_mktornado2','fx_mktornado3','fx_mktornado4','fx_mktornado5','fx_mktornado6'][Math.floor(time*12)%6],tx2-95,90,190,550);
-   drawImg(['fx_mktornadoground1','fx_mktornadoground2','fx_mktornadoground3','fx_mktornadoground4'][Math.floor(time*10)%4],tx2-110,596,220,80);}
- }
  for(const w of warns){w.t-=dt;
   if(w.t<=0&&!w.hit){w.hit=true;shake=Math.max(shake,8);
    for(let i=0;i<16;i++)parts.push({x:w.x+Math.random()*w.w,y:640,vx:(Math.random()-0.5)*300,vy:-Math.random()*700,t:0.45,c:'#ffe45e'});
@@ -3820,6 +3815,44 @@ function draw(){
  for(const pt of portals){drawImg('fx_tetrogate',pt.x1-55,pt.y1-70,110,140);drawImg('fx_tetrogate',pt.x2-55,pt.y2-70,110,140);}
  if(boss&&boss.kind==='bowser'&&boss.ultT>0){ctx.fillStyle='rgba(255,80,20,0.75)';ctx.fillRect(0,636,WORLD,84);
   ctx.fillStyle='#ffb347';for(let x=0;x<WORLD;x+=90)ctx.fillRect(x+((time*60)%90),636,44,8);}
+ if(boss&&boss.kind==='tank'){
+  const bcx=boss.x+boss.w/2,bcy=boss.y+boss.h/2;
+  if(boss.state==='tankbigaim'||boss.state==='tankcirclewarn'||boss.state==='tanktimeup'){
+   const tx2=boss.state==='tankcirclewarn'?boss.tx:bcx+Math.cos(boss.aimA)*1100;
+   const ty2=boss.state==='tankcirclewarn'?boss.ty:bcy+Math.sin(boss.aimA)*1100;
+   ctx.strokeStyle='rgba(255,82,82,0.9)';ctx.lineWidth=4;ctx.setLineDash([18,14]);
+   ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(tx2,ty2);ctx.stroke();ctx.setLineDash([]);
+   drawImg('WarningEffect',tx2-46,ty2-40,92,79);}
+  if(boss.state==='tanklaserwarn'||boss.state==='tanklaser'){
+   const lx=bcx+Math.cos(boss.laserA)*1500,ly=bcy+Math.sin(boss.laserA)*1500;
+   if(boss.state==='tanklaserwarn'){ctx.strokeStyle='rgba(255,82,82,0.85)';ctx.lineWidth=4;ctx.setLineDash([18,14]);
+    ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();ctx.setLineDash([]);}
+   else{ctx.strokeStyle='rgba(126,231,255,0.55)';ctx.lineWidth=boss.upgrade?64:46;
+    ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();
+    ctx.strokeStyle='#ffffff';ctx.lineWidth=16;ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(lx,ly);ctx.stroke();
+    drawImg(['fx_tankthunder1','fx_tankthunder2','fx_tankthunder3'][Math.floor(time*10)%3],lx-95,ly-95,190,190);}}
+  if(boss.state==='tankfullwarn'){ // 全場爆炸牆推進預警線
+   for(let i=0;i<7;i++){const lx=bcx+boss.dir*(90+i*115);
+    ctx.strokeStyle='rgba(255,230,80,'+(0.75-i*0.09)+')';ctx.lineWidth=5;
+    ctx.beginPath();ctx.moveTo(lx,120);ctx.lineTo(lx,660);ctx.stroke();}}
+  if(boss.state==='tankfull'){ctx.fillStyle='rgba(255,120,40,0.35)';ctx.fillRect(boss.bombX-58,120,116,540);}
+  if(boss.state==='tankcirclewarn')drawImg('fx_target',boss.tx-45,boss.ty-45,90,90);
+ }
+ if(boss&&boss.kind==='metaknight'){
+  const bcx=boss.x+boss.w/2,bcy=boss.y+boss.h/2;
+  if(boss.state==='mkdashwarn'){ctx.strokeStyle='rgba(255,82,82,0.9)';ctx.lineWidth=5;ctx.setLineDash([18,14]);
+   ctx.beginPath();ctx.moveTo(bcx,bcy);ctx.lineTo(boss.tx,bcy);ctx.stroke();ctx.setLineDash([]);}
+  if(boss.state==='mkcursewarn'){ // 詛咒斬擊網預警:垂直/水平/斜線
+   ctx.strokeStyle='rgba(199,146,255,0.4)';ctx.lineWidth=26;
+   for(let x=180;x<WORLD;x+=240){ctx.beginPath();ctx.moveTo(x,80);ctx.lineTo(x,660);ctx.stroke();}
+   ctx.strokeStyle='rgba(199,146,255,0.28)';
+   for(const ly of[200,340,470,600]){ctx.beginPath();ctx.moveTo(0,ly);ctx.lineTo(WORLD,ly);ctx.stroke();}
+   ctx.strokeStyle='rgba(255,82,82,0.25)';
+   for(let x=-400;x<WORLD+400;x+=360){ctx.beginPath();ctx.moveTo(x,660);ctx.lineTo(x+620,60);ctx.stroke();}}
+  if(boss.ultT>0&&boss.tornadoD>0)for(const sgn of[-1,1]){const tx2=WORLD/2+sgn*boss.tornadoD;
+   drawImg(['fx_mktornado1','fx_mktornado2','fx_mktornado3','fx_mktornado4','fx_mktornado5','fx_mktornado6'][Math.floor(time*12)%6],tx2-95,90,190,550);
+   drawImg(['fx_mktornadoground1','fx_mktornadoground2','fx_mktornadoground3','fx_mktornadoground4'][Math.floor(time*10)%4],tx2-110,596,220,80);}
+ }
  for(const L of vicLasers){const tailX=L.x-L.face*Math.min(896,L.dist);
   ctx.strokeStyle='rgba(126,231,255,0.75)';ctx.lineWidth=L.dmg>5?26:16;
   ctx.beginPath();ctx.moveTo(tailX,L.y);ctx.lineTo(L.x,L.y);ctx.stroke();
@@ -4195,5 +4228,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,loop,get loopErr(){return loopErr},slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,bossSE,get sfxQueue(){return sfxQueue},playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,photonDiagDetail,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes},get brokenTiles(){return brokenTiles},get clouds(){return clouds},charlieAttack,popoAttack,tankAttack,metaAttack,confirmVictory,get victoryChoice(){return victoryChoice},setVictoryChoice(v){victoryChoice=v},get totalTime(){return totalTime},get clearTotal(){return clearTotal},get coins(){return coins},heldKeys,get round(){return round},setRound(v){round=v}};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,bossSE,get sfxQueue(){return sfxQueue},playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,photonDiagDetail,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes},get brokenTiles(){return brokenTiles},get clouds(){return clouds},get platforms(){return platforms},charlieAttack,popoAttack,tankAttack,metaAttack,confirmVictory,get victoryChoice(){return victoryChoice},setVictoryChoice(v){victoryChoice=v},get totalTime(){return totalTime},get clearTotal(){return clearTotal},get coins(){return coins},heldKeys,get round(){return round},setRound(v){round=v}};
 </script></body></html>
