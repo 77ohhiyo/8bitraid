@@ -1210,7 +1210,7 @@ function startGame(st,roster,mySlot){
  const mi=(mySlot!==undefined?mySlot:0);
  player=team[mi];allies=team.filter((h,i)=>i!==mi);
  if(team.some(h=>h.kind==='tetromino'))for(const h of team){h.maxHearts+=1;h.hearts+=1;h.baseMax+=1;}
- const bhp=(stage===8?70000:stage===7?60000:stage===6?50000:stage===5?40000:stage===4?30000:stage===3?20000:stage===2?12000:9300)*(1+(round-1)*0.35); // 使用者指定血量 2026-12-31
+ const bhp=(stage===8?70000:stage===7?60000:stage===6?47000:stage===5?35000:stage===4?30000:stage===3?20000:stage===2?12000:9300)*(1+(round-1)*0.35); // 使用者指定血量 2026-12-31
  boss={x:stage>=5?1050:1450,y:stage>=5?500:stage===4?470:stage===3?490:stage===2?500:470,w:stage===4?170:stage===7?150:stage>=5?130:150,h:stage===4?170:stage>=5?140:150,vx:0,vy:0,hp:bhp,maxhp:bhp,
   kind:stage===8?'metaknight':stage===7?'tank':stage===6?'popo':stage===5?'charlie':stage===4?'bowser':stage===3?'bomberman':stage===2?'bubblun':'pacman',
   name:stage===8?'META KNIGHT':stage===7?'TANK':stage===6?'POPO':stage===5?'CHARLIE':stage===4?'BOWSER':stage===3?'BOMBERMAN':stage===2?'BUBBLUN':'PAC-MAN',state:'chase',t:0,atkT:2.2,face:-1,flash:0,phase:0,burnT:0,burnTick:0,debuffT:0,vy2:0,groundY:stage>=5?500:stage===3?490:500,mp:0,mpBanT:0,ultT:0,ultPhase:0,ultDir:1,scale:1,ultCount:0,powerUp:false,rotA:0,freezeT:0,shellT:0,chargeT:0,submerged:false,atkIdx:0,mount:null,invuln:false,n:0,phaseT:0,tx:0,ty:0,flagX:0,climbLine:0,animT:0,aimA:Math.PI,laserA:Math.PI,spinA:0,upgrade:false,timeAtk:false,timeAtkT:0,deathT:0,tornadoD:0,counterT:0,counterTarget:null,hiddenBoss:false,bombX:0,dir:-1,weakT:0,confuseT:0,confuseImmuneT:0,shockT:0,shockOwner:null,lureX:null};
@@ -2142,15 +2142,18 @@ function updateAI(h,dt){
   else if(!tgt||(h.vy>350&&feet>tgt.y+20)){tgt=null;for(const c of clouds)if(c.y>feet-8&&(!tgt||c.y<tgt.y))tgt=c;h.climbTgt=tgt;} // 沒踩中:改接下方的雲
   h.climbWait=Math.max(0,(h.climbWait||0)-dt);
   const tx=tgt?tgt.x+tgt.w/2:boss.flagX,dx=tx-(h.x+17);
-  if(h.onGround)h.vx=0; // 站穩跟雲漂移等跳,不走動掉下雲(雲同速,相對距離不變)
+  if(h.onGround){ // 離目標雲太遠先在腳下雲上走向它(不走出雲邊),夠近就站穩跟雲漂移等跳
+   const _cur=clouds.find(c=>Math.abs(feet-c.y)<6&&h.x+17>c.x&&h.x+17<c.x+c.w);
+   h.vx=(tgt&&Math.abs(dx)>=280&&_cur&&h.x+17+Math.sign(dx)*30>_cur.x&&h.x+17+Math.sign(dx)*30<_cur.x+_cur.w)?Math.sign(dx)*260:0;}
   else if(tgt&&feet<tgt.y&&Math.abs(dx)<70)h.vx=tgt.vx||0; // 在目標雲上方就跟著雲走,等落下
   else if(h.climbVx!==undefined&&h.climbVx!==null)h.vx=h.climbVx; // 彈道飛行,不亂修正
   else h.vx=(tgt?tgt.vx||0:0)+clamp(dx*3,-260,260);
   if(Math.abs(dx)>12)h.face=dx>0?1:-1;
   if(h.onGround&&tgt&&tgt.y<feet-8&&Math.abs(dx)<280&&h.climbWait<=0){
-   const _t=(500+Math.sqrt(500*500-2*2200*(feet-tgt.y)))/2200; // 落到目標雲高度的飛行時間
+   const _dy=feet-tgt.y,_v=Math.sqrt(2*2200*(_dy+40)); // 依層距算跳躍力道(110~120px層距約812~839),高出目標雲40px再落下
+   const _t=(_v+Math.sqrt(Math.max(0,_v*_v-2*2200*_dy)))/2200; // 落到目標雲高度的飛行時間
    h.climbVx=clamp((tx+(tgt.vx||0)*_t-(h.x+17))/_t,-620,620); // 算好落點再跳
-   h.vy=-500;h.onGround=false;} // AI小跳慢慢爬,不跳層衝旗
+   h.vy=-_v;h.onGround=false;} // AI逐層爬,不跳層衝旗
   physics(h,dt);return;
  }
  // 躲警告區
@@ -2921,14 +2924,13 @@ function bossUltimate(){
   boss.invuln=true;boss.mount=null;boss.state='chase';boss.x=WORLD/2-boss.w/2;boss.y=250;boss.ultPhase=1.2;
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultCharlie'),t:1.8,c:'#ff9d5c'});
  }else if(boss.kind==='popo'){
-  boss.invuln=true;boss.submerged=true;boss.state='chase';boss.ultPhase=0;boss.flagX=300+Math.random()*(WORLD-600);
+  boss.invuln=true;boss.submerged=true;boss.state='chase';boss.ultPhase=0;boss.flagX=WORLD/2;
   boss.climbLine=700;projs=projs.filter(q=>q.friendly);
   platforms=[]; // CLIMB TIME:原本三層冰磚地板全部消失,只剩雲平台(結束時setStageLayoutKeep(6)返還)
+  // 雲不要太多:起點大雲+每約110px跳躍高度一朵移動雲(共3朵)+終點平台=5個平台
   clouds=[{x:WORLD/2-260,y:600,w:520,h:26,vx:0,start:true}]; // 起點大雲:全員落腳,不會一開始掉水
-  let _cx=WORLD/2;
-  for(let i=0;i<11;i++){_cx=clamp(_cx+(Math.random()-0.5)*440,300,WORLD-300); // 相鄰雲水平差<=220,跳得到
-   clouds.push({x:_cx-95,y:560-i*36,w:190,h:26,vx:45});} // 全部同向同速慢慢漂移,相鄰雲相對位置不變,爬得上去
-  clouds.push({x:clamp(boss.flagX-170,40,WORLD-380),y:150,w:340,h:26,vx:0,top:true});brokenTiles=[];
+  for(let i=0;i<3;i++)clouds.push({x:625+i*240,y:490-i*110,w:190,h:26,vx:55}); // 中心720/960/1200,相鄰差240跳得到;同向同速由左往右、到邊全體反向,相對位置不變
+  clouds.push({x:boss.flagX-170,y:150,w:340,h:26,vx:0,top:true});brokenTiles=[];
   heroes().forEach((h,i)=>{h.x=WORLD/2-137+i*120;h.y=548;h.vx=0;h.vy=0;h.climbTgt=null;h.climbWait=0;h.climbVx=null;h.invuln=Math.max(h.invuln,1.5);}); // 站在起點雲上(y600-52)
   bossSE('bonus',0.6);
   floats.push({x:WORLD/2,y:200,txt:t('climbTime'),t:2,c:'#7ee7ff'});
@@ -2971,7 +2973,7 @@ function updateBossUlt(dt){
    if(Math.random()<0.7)projs.push({x:80+Math.random()*(WORLD-160),y:640,vx:(Math.random()-0.5)*120,vy:-260,r:10,dmg:0,friendly:false,kind:'bgheart',img:'HeartBullet',pw:26,ph:24,life:3});}
   if(boss.ultT<=0){boss.invuln=false;boss.y=500;}
  }else if(boss.kind==='popo'){
-  // Ultimate CLIMB TIME:冰磚全消失,起點雲+11朵慢慢移動的雲+終點平台,到旗或超時結束返還地形
+  // Ultimate CLIMB TIME:冰磚全消失,起點雲+3朵左右反覆移動的雲(55px/s)+終點平台,到旗或超時結束返還地形
   platforms=[];
   {let _flip=false;for(const c of clouds){c.x+=c.vx*dt;if(c.vx&&(c.x<40||c.x>WORLD-c.w-40))_flip=true;}
   if(_flip)for(const c of clouds)if(c.vx)c.vx*=-1; // 任一朵到邊全體一起轉向,保持隊形
