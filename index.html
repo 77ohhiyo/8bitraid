@@ -2174,11 +2174,16 @@ function bubblunAttack(){
     friendly:false,kind:'enemybubble',img:'fx_enemybubble',life:8,target:alive[i%alive.length]});
  }
 }
-function bossTarget(){
+function bossTarget(){ // 全隨機:存活英雄均等;追擊目標持有2.5~4秒才重抽,避免每幀抖動
  const alive=heroes().filter(h=>!h.dead);
- if(boss&&boss.confuseT>0){const tz=alive.find(h=>h.kind==='taizo');if(tz)return tz;}
+ if(!alive.length)return player;
+ if(boss&&boss.confuseT>0){const tz=alive.find(h=>h.kind==='taizo');if(tz)return tz;} // TAIZO混亂鎖TAIZO
  const big=alive.find(h=>h.kind==='vaus'&&h.enlargeT>0);
- return big||alive[0]||player;
+ if(big)return big; // VAUS放大嘲諷
+ if(!boss.aggro||boss.aggro.dead||!alive.includes(boss.aggro)||time>=(boss.aggroUntil||0)){
+  boss.aggro=alive[Math.floor(Math.random()*alive.length)];
+  boss.aggroUntil=time+2.5+Math.random()*1.5;}
+ return boss.aggro;
 }
 function crossBomb(x,y,delay,big){
  bombs.push({x:x-16,y:y-20,w:32,h:40,t:delay||1.1,src:null,dmg:0,bossBomb:true,cross:big?340:240});
@@ -2239,7 +2244,7 @@ function bowserAttack(){
   playSE('bowserfire',0.6);}
 }
 // ===== Stage5 CHARLIE / Stage6 POPO(依原地圖 Boss5/Boss6 scope 還原) =====
-function randHero(){const a=heroes().filter(h=>!h.dead);if(!a.length)return player;if(player&&!player.dead&&Math.random()<0.5)return player;return a[Math.floor(Math.random()*a.length)];}
+function randHero(){const a=heroes().filter(h=>!h.dead);if(!a.length)return player;return a[Math.floor(Math.random()*a.length)];} // 全隨機均等
 function stompDamage(x,y,r,dmg){ // 原版 Boss4StomeDamage(x,y,384)
  shake=Math.max(shake,11);playSE('explosion',0.5);
  addFx(['fx_mushmom1','fx_mushmom2','fx_mushmom3','fx_mushmom4'],x,y+10,r*1.7,64,0.45,{});
@@ -2944,7 +2949,7 @@ function updateBossUlt(dt){
    for(let i=0;i<3;i++){const gx=120+Math.random()*(WORLD-240);
     bowserFire(gx,650,(Math.random()-0.5)*180,-(820+Math.random()*260),0.5,false);}}
   for(const h of alive)if(h.y+h.h>=636)hurtHero(h,0.5*bossDmgMul(),0);
-  if(boss.ultT<=0){boss.submerged=false;boss.y=470;boss.x=clamp(alive[0]?alive[0].x:900,60,WORLD-boss.w-60);
+  if(boss.ultT<=0){boss.submerged=false;boss.y=470;boss.x=clamp(bossTarget()?bossTarget().x:900,60,WORLD-boss.w-60);
    warns.push({x:boss.x-60,y:120,w:boss.w+120,h:520,t:0.9,hit:false});}
  }else if(boss.kind==='bomberman'){
   // Ultimate:競技場螺旋縮小+紅色警告格爆炸(原版地形縮小 AllKill,原型改安全區外扣血)
@@ -2982,7 +2987,7 @@ function updateBossUlt(dt){
    for(const h of alive)if(rectHit(box,h))hurtHero(h,0.5,boss.ultDir*640); // 原型調整:大招接觸0.5心
    if(Math.random()<dt*7) // 衝刺途中吐幽靈(原版高難度)
     projs.push({x:boss.x+boss.w/2,y:boss.y,vx:-boss.ultDir*200,vy:-140,r:30,dmg:0.5,
-     friendly:false,ghost:true,img:Math.random()<0.5?'PacManGhost001':'PacManGhost002',life:6,target:alive[0]});
+     friendly:false,ghost:true,img:Math.random()<0.5?'PacManGhost001':'PacManGhost002',life:6,target:alive[Math.floor(Math.random()*alive.length)]});
   }
   if(boss.ultT<=0){boss.scale=1;boss.y=470;}
  }
@@ -3097,7 +3102,7 @@ function updateBoss(dt){
   for(const h of heroes())if(rectHit(boss,h))hurtHero(h,0.5,Math.sign(boss.vx)*520); // 原版碰撞傷害0.5心(EASY/NORMAL)
   if(boss.t<=0){boss.state='chase';boss.vx=0;}
  }else{
-  const target=heroes().filter(h=>!h.dead)[0]||player;
+  const target=bossTarget();
   const dx=(target.x+target.w/2)-(boss.x+boss.w/2);
   boss.face=dx>0?1:-1;
   if(Math.abs(dx)>240)boss.x+=Math.sign(dx)*82*dt;
