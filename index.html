@@ -38,6 +38,12 @@ let muted=false,audioReady=false,bgmAudio=null,bgmStage=0;const seLast={};
 function playSE(k,vol){if(muted||!audioReady||!AUDIO['se_'+k])return;const now=performance.now();
  if(seLast[k]&&now-seLast[k]<90)return;seLast[k]=now;
  try{const a=new Audio(AUDIO['se_'+k]);a.volume=vol||0.5;const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+let sfxQueue=[],sfxSeq=0,guestSfxSeq=-1;const sfxLast={};
+function bossSE(k,vol){ // Boss招式音效:房主本地播+排入事件佇列隨快照給客端;客端自己預測的技能聲不走這裡,不會重複
+ if(net.mode==='host'){const now=performance.now();
+  if(!sfxLast[k]||now-sfxLast[k]>=90){sfxLast[k]=now;sfxQueue.push([++sfxSeq,k,vol||0.5]);
+   if(sfxQueue.length>24)sfxQueue.shift();}}
+ playSE(k,vol);}
 function playBGM(st){if(!audioReady||muted)return;if(bgmStage===st&&bgmAudio&&!bgmAudio.paused)return;
  stopBGM();if(!AUDIO['bgm'+st])return;
  try{bgmAudio=new Audio(AUDIO['bgm'+st]);bgmAudio.loop=true;bgmAudio.volume=0.32;bgmStage=st;
@@ -807,7 +813,7 @@ function serializeSnapshot(){
   healFishes:healFishes.map(p=>({x:Math.round(p.x),y:Math.round(p.y),face:p.face||1})),
   slashes:slashes.map(sl=>({srcIdx:hi(sl.src),face:sl.face,t:+sl.t.toFixed(2),life:sl.life,color:sl.color||null})),
   fxs:fxs.slice(0,16).map(f=>({id:f.id||(f.id=++net.entSeq),frames:f.frames,x:Math.round(f.x),y:Math.round(f.y),w:f.w,h:f.h,t:+f.t.toFixed(2),life:f.life,flip:!!f.flip,rot:f.rot||0,spin:f.spin||0,srcIdx:f.src?hi(f.src):-1})),
-  floats:floats.slice(-6).map(f=>({x:Math.round(f.x),y:Math.round(f.y),txt:f.txt,t:+f.t.toFixed(2),c:f.c}))};
+  floats:floats.slice(-6).map(f=>({x:Math.round(f.x),y:Math.round(f.y),txt:f.txt,t:+f.t.toFixed(2),c:f.c})),sfx:sfxQueue.slice(-12)};
  return slimSnapshot(_snap);
 }
 function pushSnapshot(force){
@@ -848,6 +854,10 @@ function applySnapshot(st){
  if(net.mode!=='guest')return;
  if(st.seq&&st.seq<=net.lastSeq)return; // 丟棄遲到/亂序快照
  if(st.seq)net.lastSeq=st.seq;
+ if(st.sfx){const evs=asArray(st.sfx).map(e=>Array.isArray(e)?e:[e[0],e[1],e[2]]);
+  const maxSeq=evs.length?Math.max(...evs.map(e=>e[0]||0)):0;
+  if(guestSfxSeq<0||maxSeq<guestSfxSeq)guestSfxSeq=maxSeq; // 剛加入/房主重開:不補播舊音效洗版
+  else for(const e of evs)if(e[0]>guestSfxSeq){guestSfxSeq=e[0];playSE(e[1],e[2]);}}
  if(st.state==='play'&&state!=='play'&&slotHeroes.length!==3)return;
  // 插值緩衝:保存最近快照,guestTick依時間插值/外推,不依賴到達節奏
  const nowMs=performance.now();
@@ -2187,7 +2197,7 @@ function bossTarget(){ // 全隨機:存活英雄均等;追擊目標持有2.5~4�
 }
 function crossBomb(x,y,delay,big){
  bombs.push({x:x-16,y:y-20,w:32,h:40,t:delay||1.1,src:null,dmg:0,bossBomb:true,cross:big?340:240});
- playSE('bomb',0.45);}
+ bossSE('bomb',0.45);}
 function bombermanAttack(){
  const alive=heroes().filter(h=>!h.dead);if(!alive.length)return;
  const target=alive[Math.floor(Math.random()*alive.length)];
@@ -2207,12 +2217,12 @@ function bombermanAttack(){
   addFx(['fx_bomberdoor'],boss.x+75,boss.y+75,170,170,0.6,{});
   boss.x=clamp(target.x+(Math.random()<0.5?-340:340),40,WORLD-boss.w-40);boss.y=490;
   addFx(['fx_bomberdoor'],boss.x+75,boss.y+75,170,170,0.6,{});
-  crossBomb(target.x+17,620,1.0,pw);playSE('pipe',0.4);
+  crossBomb(target.x+17,620,1.0,pw);bossSE('pipe',0.4);
  }else if(roll<0.84){ // Attack4:大炸彈十字火焰
   crossBomb(cx+(target.x>boss.x?220:-220),600,1.4,true);
   warns.push({x:cx-360,y:560,w:720,h:80,t:1.4,hit:false,bombLine:true});
  }else{ // Special:旋轉炸彈環
-  boss.rotA=0;boss.rotT=2.6;playSE('ult',0.4);
+  boss.rotA=0;boss.rotT=2.6;bossSE('ult',0.4);
   floats.push({x:cx,y:boss.y-20,txt:'BOMB RING!',t:1,c:'#ffb347'});}
 }
 function bowserFire(x,y,vx,vy,dmg,big){
@@ -2223,30 +2233,30 @@ function bowserAttack(){
  const target=alive[Math.floor(Math.random()*alive.length)];
  const cx=boss.x+boss.w/2,cy=boss.y+boss.h/2,roll=Math.random();
  if(roll<0.18){ // Attack1 熔岩潛入躍出踐踏
-  boss.submerged=true;boss.state='dive';boss.t=1.2;playSE('bowserbreath',0.55);
+  boss.submerged=true;boss.state='dive';boss.t=1.2;bossSE('bowserbreath',0.55);
   for(let i=0;i<6;i++){const a=(60+Math.random()*60)*Math.PI/180,sp=620+Math.random()*260;
    bowserFire(cx,620,Math.cos(a)*sp*(Math.random()<0.5?-1:1),-Math.sin(a)*sp,0.5,false);}
   boss.diveX=clamp(target.x+(Math.random()-0.5)*256,60,WORLD-boss.w-60);
   warns.push({x:boss.diveX-40,y:120,w:boss.w+80,h:520,t:1.2,hit:false});
  }else if(roll<0.38){ // Attack2 蓄力巨大火球x4
-  boss.state='charge';boss.t=1.5;boss.chargeN=4;boss.chargeT=0;playSE('kamekcharge',0.5);
+  boss.state='charge';boss.t=1.5;boss.chargeN=4;boss.chargeT=0;bossSE('kamekcharge',0.5);
  }else if(roll<0.56){ // Attack3 雙爪揮擊突進
   boss.state='claw';boss.t=0.75;boss.vx=Math.sign(target.x-boss.x)*760;boss.face=Math.sign(boss.vx);
-  playSE('bowserswing',0.6);
+  bossSE('bowserswing',0.6);
   addFx(['fx_bowserclaw1','fx_bowserclaw2','fx_bowserclaw3'],cx+boss.face*110,cy,190,190,0.5,{flip:boss.face<0});
   for(const h of alive)if(Math.abs(h.x+17-cx)<300&&Math.abs(h.y+26-cy)<220)hurtHero(h,1.5*bossDmgMul(),boss.face*520);
  }else if(roll<0.76){ // Attack4 跳躍全向彈幕
   boss.vy2=-1150;boss.state='jump';boss.t=2.2;boss.radialN=3;boss.radialT=0.7;
  }else if(roll<0.90){ // Attack5 縮殼旋轉彈跳
-  boss.state='shell';boss.shellT=3;boss.vx=(target.x>boss.x?1:-1)*720;boss.vy2=-760;playSE('sonic',0.5);
+  boss.state='shell';boss.shellT=3;boss.vx=(target.x>boss.x?1:-1)*720;boss.vy2=-760;bossSE('sonic',0.5);
  }else{ // Special 熔岩火柱橫掃
   boss.state='pillars';boss.t=3.2;boss.pillarN=11;boss.pillarT=0;boss.pillarDir=boss.face;
-  playSE('bowserfire',0.6);}
+  bossSE('bowserfire',0.6);}
 }
 // ===== Stage5 CHARLIE / Stage6 POPO(依原地圖 Boss5/Boss6 scope 還原) =====
 function randHero(){const a=heroes().filter(h=>!h.dead);if(!a.length)return player;return a[Math.floor(Math.random()*a.length)];} // 全隨機均等
 function stompDamage(x,y,r,dmg){ // 原版 Boss4StomeDamage(x,y,384)
- shake=Math.max(shake,11);playSE('explosion',0.5);
+ shake=Math.max(shake,11);bossSE('explosion',0.5);
  addFx(['fx_mushmom1','fx_mushmom2','fx_mushmom3','fx_mushmom4'],x,y+10,r*1.7,64,0.45,{});
  for(const h of heroes())if(!h.dead&&Math.abs(h.x+17-x)<r&&Math.abs(h.y+h.h-y)<170)
   hurtHero(h,dmg*bossDmgMul(),Math.sign(h.x+17-x||1)*520);
@@ -2256,27 +2266,27 @@ function charlieAttack(){
  const enr=boss.hp<boss.maxhp*0.35,cx=boss.x+boss.w/2,cy=boss.y+boss.h/2;
  const idx=boss.atkIdx++%7;
  if(idx===0){ // Attack1 騎獅跳躍踩踏:拋物線鎖定落點連跳3-5次,落點警告
-  boss.mount='lion';boss.state='lionjump';boss.n=enr?5:3+Math.floor(Math.random()*2);boss.phaseT=0.5;playSE('charliejump',0.55);
+  boss.mount='lion';boss.state='lionjump';boss.n=enr?5:3+Math.floor(Math.random()*2);boss.phaseT=0.5;bossSE('charliejump',0.55);
  }else if(idx===1){ // Attack2 騎馬橫衝x5:瞄準線警告後全場水平衝刺
   boss.mount='horse';boss.state='horseaim';boss.n=5;boss.phaseT=0.7;boss.ty=target.y+10;boss.x=boss.x<WORLD/2?20:WORLD-boss.w-20;boss.y=clamp(boss.ty-60,60,560);
-  boss.face=target.x>boss.x?1:-1;boss.invuln=true;playSE('horse',0.55);
+  boss.face=target.x>boss.x?1:-1;boss.invuln=true;bossSE('horse',0.55);
   warns.push({x:0,y:boss.ty-55,w:WORLD,h:110,t:0.7,hit:true,aim:true});
   addFx(['fx_target'],target.x+17,target.y-30,80,80,0.7,{});
  }else if(idx===2){ // Attack3 空中拋灑彈跳球31顆,左右扇區
-  boss.mount=null;boss.state='ballrain';boss.t=0.9;boss.vy2=-1050;boss.n=31;boss.phaseT=0;playSE('charliejump',0.55);
+  boss.mount=null;boss.state='ballrain';boss.t=0.9;boss.vy2=-1050;boss.n=31;boss.phaseT=0;bossSE('charliejump',0.55);
   warns.push({x:cx-300,y:boss.y-190,w:110,h:110,t:0.9,hit:true});
   warns.push({x:cx+190,y:boss.y-190,w:110,h:110,t:0.9,hit:true});
  }else if(idx===3){ // Attack4 蓄力巨型馬戲球(變大後水平發射,反作用後退)
-  boss.mount=null;boss.state='bigballcharge';boss.t=1.7;boss.face=target.x>boss.x?1:-1;playSE('kamekcharge',0.55);
+  boss.mount=null;boss.state='bigballcharge';boss.t=1.7;boss.face=target.x>boss.x?1:-1;bossSE('kamekcharge',0.55);
  }else if(idx===4){ // Attack5 地面衝擊波沿平台傳播再掃回
   boss.mount=null;boss.state='groundwave';boss.face=target.x>boss.x?1:-1;
   boss.tx=cx;boss.n=1;boss.phaseT=0.7;boss.ty=boss.y+boss.h>=630?640:430;
   warns.push({x:boss.face>0?cx:0,y:boss.ty-90,w:boss.face>0?WORLD-cx:cx,h:90,t:0.7,hit:true,aim:true});
-  playSE('circusground',0.55);
+  bossSE('circusground',0.55);
  }else if(idx===5){ // Special1 圓環火圈x3:上下弧危險,中央空洞安全
   boss.mount=null;boss.state='chase';boss.face=target.x>boss.x?1:-1;boss.n=enr?5:3;boss.phaseT=0;
  }else{ // Special2 追蹤猴子:命中沉默10秒+連鎖最近隊友
-  boss.mount=null;boss.state='chase';playSE('monkey',0.6);
+  boss.mount=null;boss.state='chase';bossSE('monkey',0.6);
   addFx(['fx_target'],target.x+17,target.y-30,80,80,0.8,{});
   projs.push({x:cx-(target.x>cx?70:-70),y:cy-30,vx:0,vy:0,r:34,dmg:0.75,friendly:false,kind:'monkey',
    img:'fx_monkey',pw:110,ph:110,life:20,target,hitSet:[]});
@@ -2287,18 +2297,18 @@ function popoAttack(){
  const enr=boss.hp<boss.maxhp*0.35,cx=boss.x+boss.w/2;
  const idx=boss.atkIdx++%7;
  if(idx===0){ // Move 追蹤玩家樓層移動(鑿冰磚上下樓)
-  boss.state='popomove';boss.t=1.6;boss.tx=target.x;boss.ty=target.y;playSE('popojump',0.5);
+  boss.state='popomove';boss.t=1.6;boss.tx=target.x;boss.ty=target.y;bossSE('popojump',0.5);
  }else if(idx===1){ // Attack1 瞄準線跳踩+裂冰逐格傳播拆磚
   boss.state='popoaim';boss.t=1.0;boss.face=target.x>boss.x?1:-1;boss.ty=boss.y+boss.h>=630?640:boss.y+boss.h>=460?470:300;
   warns.push({x:boss.face>0?cx:0,y:boss.ty-70,w:boss.face>0?WORLD-cx:cx,h:70,t:1.0,hit:true,aim:true});
-  playSE('icepause',0.4);
+  bossSE('icepause',0.4);
  }else if(idx===2){ // Attack2 海豹自水中上升,到Boss高度放射爆裂8顆
   boss.state='chase';boss.face=target.x>boss.x?1:-1;
   const sx=cx+boss.face*150;
   warns.push({x:sx-45,y:80,w:90,h:560,t:1.5,hit:true,aim:true});
-  boss.sealX=sx;boss.sealT=1.5;playSE('icepause',0.45);
+  boss.sealX=sx;boss.sealT=1.5;bossSE('icepause',0.45);
  }else if(idx===3){ // Attack3 三層天花板冰錐雨+踩地
-  boss.state='iciclerain';boss.t=1.0;playSE('icicle',0.55);
+  boss.state='iciclerain';boss.t=1.0;bossSE('icicle',0.55);
   for(const row of[{y:262,x0:520,x1:1420},{y:432,x0:300,x1:1640},{y:92,x0:180,x1:1780}]){
    let x=row.x0+Math.random()*160;
    while(x<row.x1){const curse=enr&&Math.random()<0.3;
@@ -2307,16 +2317,16 @@ function popoAttack(){
      pw:52,ph:104,life:5,wait:1.0,curse});
     x+=enr?128:170+Math.random()*220;}}
  }else if(idx===4){ // Attack4 雙跳蓄力後橫向滾動碾壓,換邊換層
-  boss.state='poporollpre';boss.t=0.8;boss.face=target.x>boss.x?1:-1;boss.n=enr?3:2;boss.vy2=-900;playSE('popojump',0.55);
+  boss.state='poporollpre';boss.t=0.8;boss.face=target.x>boss.x?1:-1;boss.n=enr?3:2;boss.vy2=-900;bossSE('popojump',0.55);
   for(let x=200;x<WORLD;x+=336)warns.push({x:x-50,y:boss.y+boss.h-90,w:100,h:90,t:0.8,hit:true});
  }else if(idx===5){ // Special1 巨型冰錐貫穿三層拆磚
-  boss.state='iciclerain';boss.t=1.0;playSE('icicle',0.6);
+  boss.state='iciclerain';boss.t=1.0;bossSE('icicle',0.6);
   const n=enr?6:3;
   for(let i=0;i<n;i++){const x=240+(WORLD-480)*(i+0.25+Math.random()*0.5)/n;
    projs.push({x,y:110,vx:0,vy:0,r:44,dmg:1,friendly:false,kind:'icicle',big:true,
     frames:['fx_icicle3','fx_icicle4','fx_icicle5'],pw:120,ph:180,life:7,wait:1.0});}
  }else{ // Special2 全員垂直鎖定柱:跟隨1.22秒後結算1.5傷+拆柱(無敵可躲)
-  boss.state='popolock';boss.t=1.22;playSE('popostamp',0.6);
+  boss.state='popolock';boss.t=1.22;bossSE('popostamp',0.6);
   boss.lockXs=heroes().filter(h=>!h.dead).map(h=>h.x+17);
  }
 }
@@ -2328,13 +2338,13 @@ function updateCharlie(dt){
   if(boss.phaseT<=0&&boss.n>0){ // 起跳:拋物線飛向目標落點
    const t2=randHero();boss.n--;boss.phaseT=1.05;
    boss.sx=boss.x;boss.sy=boss.y;boss.tx=clamp(t2.x-50,40,WORLD-boss.w-40);
-   boss.ty=t2.y+h0(t2)-boss.h;boss.jumpT=0;boss.face=boss.tx>boss.x?1:-1;playSE('charliejump',0.5);
+   boss.ty=t2.y+h0(t2)-boss.h;boss.jumpT=0;boss.face=boss.tx>boss.x?1:-1;bossSE('charliejump',0.5);
    warns.push({x:boss.tx-90,y:boss.ty+boss.h-40,w:boss.w+180,h:60,t:1.05,hit:true});
   }
   if(boss.jumpT!==undefined&&boss.jumpT<1){boss.jumpT=Math.min(1,boss.jumpT+dt/1.05);
    const k=boss.jumpT;boss.x=boss.sx+(boss.tx-boss.sx)*k;
    boss.y=boss.sy+(boss.ty-boss.sy)*k-Math.sin(k*Math.PI)*300;
-   if(k>=1){stompDamage(boss.x+boss.w/2,boss.y+boss.h,210,1);playSE('explosion',0.55);
+   if(k>=1){stompDamage(boss.x+boss.w/2,boss.y+boss.h,210,1);bossSE('explosion',0.55);
     if(boss.n<=0){boss.state='chase';boss.mount=null;boss.atkT=1.4;}}}
   return;
  }
@@ -2344,7 +2354,7 @@ function updateCharlie(dt){
    boss.state='horsedash';boss.t=0.85;
    boss.face=boss.x<WORLD/2?1:-1;
    boss.x=boss.face>0?-240:WORLD+110;boss.y=clamp(boss.ty-60,60,560);
-   boss.vx=boss.face*2600;playSE('horse',0.65);shake=Math.max(shake,8);}
+   boss.vx=boss.face*2600;bossSE('horse',0.65);shake=Math.max(shake,8);}
   return;
  }
  if(boss.state==='horsedash'){
@@ -2354,7 +2364,7 @@ function updateCharlie(dt){
   if(boss.x<-300||boss.x>WORLD+180){boss.n--;
    if(boss.n>0){const t2=randHero();boss.state='horseaim';boss.phaseT=0.55;boss.ty=t2.y+10;boss.x=boss.face>0?WORLD-boss.w-20:20;boss.y=clamp(boss.ty-60,60,560);
     warns.push({x:0,y:boss.ty-55,w:WORLD,h:110,t:0.55,hit:true,aim:true});
-    addFx(['fx_target'],t2.x+17,t2.y-30,80,80,0.55,{});playSE('icepause',0.4);}
+    addFx(['fx_target'],t2.x+17,t2.y-30,80,80,0.55,{});bossSE('icepause',0.4);}
    else{boss.state='chase';boss.mount=null;boss.invuln=false;boss.x=clamp(boss.x,60,WORLD-boss.w-60);boss.y=500;boss.atkT=1.6;}}
   return;
  }
@@ -2363,7 +2373,7 @@ function updateCharlie(dt){
   if(boss.y<150){boss.y=150;boss.vy2=Math.max(boss.vy2,0);}
   boss.t-=dt;
   if(boss.t<=0&&boss.n>0){boss.phaseT-=dt;
-   if(boss.phaseT<=0){boss.phaseT=0.08;boss.n--;playSE('circusball',0.35);
+   if(boss.phaseT<=0){boss.phaseT=0.08;boss.n--;bossSE('circusball',0.35);
     const a=(Math.random()<0.5?160+Math.random()*90:290+Math.random()*90)*Math.PI/180;
     projs.push({x:cx,y:cy,vx:Math.cos(a)*430,vy:Math.sin(a)*430,r:26,dmg:0.5,friendly:false,
      kind:'circusball',frames:enr?['fx_circusballcurse1','fx_circusballcurse2','fx_circusballcurse3','fx_circusballcurse4']:['fx_circusball1','fx_circusball2','fx_circusball3','fx_circusball4'],
@@ -2375,7 +2385,7 @@ function updateCharlie(dt){
  if(boss.state==='bigballcharge'){
   boss.t-=dt;boss.chargeScale=1+(1.7-Math.max(0,boss.t))/1.7*4;
   if(Math.random()<dt*24)addFx(['fx_circusball1','fx_circusball2'],cx+boss.face*120,cy-20,60,60,0.3,{});
-  if(boss.t<=0){playSE('circusball',0.65);shake=Math.max(shake,10);
+  if(boss.t<=0){bossSE('circusball',0.65);shake=Math.max(shake,10);
    addFx(['fx_explosion1','fx_explosion2','fx_explosion3'],cx+boss.face*130,cy,220,220,0.45,{});
    const speeds=enr?[620,430,240]:[430];
    for(const sp of speeds)projs.push({x:cx+boss.face*140,y:cy-10,vx:boss.face*sp,vy:0,r:95,dmg:1,friendly:false,
@@ -2387,7 +2397,7 @@ function updateCharlie(dt){
  if(boss.state==='groundwave'){
   boss.phaseT-=dt;
   if(boss.phaseT<=0){boss.phaseT=0.1;boss.tx+=boss.face*boss.n*170;
-   playSE('circusground',0.45);shake=Math.max(shake,7);
+   bossSE('circusground',0.45);shake=Math.max(shake,7);
    addFx(['fx_circusground'],boss.tx,boss.ty-70,170,150,0.5,{});
    for(const h of heroes())if(!h.dead&&Math.abs(h.x+17-boss.tx)<95&&Math.abs(h.y+h.h-boss.ty)<150)
     hurtHero(h,0.5*bossDmgMul(),0);
@@ -2397,7 +2407,7 @@ function updateCharlie(dt){
  }
  // chase / fire rings 產生
  if(boss.n>0&&boss.atkIdx%7===6){boss.phaseT-=dt;
-  if(boss.phaseT<=0){boss.phaseT=0.25;const i=3-boss.n;boss.n--;playSE('circusbleep',0.5);
+  if(boss.phaseT<=0){boss.phaseT=0.25;const i=3-boss.n;boss.n--;bossSE('circusbleep',0.5);
    projs.push({x:cx+boss.face*(300-i*110),y:cy+(i%2?-40:50),vx:0,vy:0,r:80,dmg:enr?1:0.5,friendly:false,
     kind:'firecircle',frames:['fx_circlefire1','fx_circlefire2'],pw:150,ph:300,life:5,wait:1.0,dir:boss.face});}}
  const dx=(target.x+17)-cx;boss.face=dx>0?1:-1;
@@ -2414,14 +2424,14 @@ function updatePopo(dt){
  const target=bossTarget(),cx=boss.x+boss.w/2,enr=boss.hp<boss.maxhp*0.35;
  boss.animT+=dt;
  if(boss.sealT>0){boss.sealT-=dt;
-  if(boss.sealT<=0){playSE('popohit',0.5);
+  if(boss.sealT<=0){bossSE('popohit',0.5);
    projs.push({x:boss.sealX,y:660,vx:0,vy:-560,r:40,dmg:enr?1:0.5,friendly:false,kind:'spinseal',
     img:'fx_seal2',pw:120,ph:120,life:3,spin:10,burstY:boss.y+boss.h/2});}}
  if(boss.state==='popomove'){
   boss.t-=dt;const dx=boss.tx-boss.x;boss.face=dx>0?1:-1;
   boss.x+=clamp(dx,-260*dt,260*dt);
   const floorY=boss.ty<250?160:boss.ty<420?330:500;
-  if(Math.abs(floorY-boss.y)>30&&boss.vy2===0){boss.vy2=floorY<boss.y?-1250:-500;playSE('popojump',0.5);
+  if(Math.abs(floorY-boss.y)>30&&boss.vy2===0){boss.vy2=floorY<boss.y?-1250:-500;bossSE('popojump',0.5);
    if(floorY>boss.y)breakTile(cx,boss.y+boss.h>=460?470:300);}
   boss.vy2+=2200*dt;boss.y+=boss.vy2*dt;
   if(boss.y>=floorY){boss.y=floorY;boss.vy2=0;}
@@ -2431,12 +2441,12 @@ function updatePopo(dt){
  if(boss.state==='popoaim'){
   boss.t-=dt;
   if(boss.t<=0){boss.state='popocrack';boss.phaseT=0;boss.tx=cx;boss.n=0;
-   stompDamage(cx,boss.ty,210,1);playSE('popohit',0.6);}
+   stompDamage(cx,boss.ty,210,1);bossSE('popohit',0.6);}
   return;
  }
  if(boss.state==='popocrack'){
   boss.phaseT-=dt;
-  if(boss.phaseT<=0){boss.phaseT=0.1;boss.tx+=boss.face*128;boss.n++;playSE('popoblock',0.4);
+  if(boss.phaseT<=0){boss.phaseT=0.1;boss.tx+=boss.face*128;boss.n++;bossSE('popoblock',0.4);
    addFx(['fx_mushmom1','fx_mushmom2','fx_mushmom3'],boss.tx,boss.ty-20,150,60,0.4,{});
    breakTile(boss.tx,boss.ty); // 裂冰拆磚10秒
    if(boss.tx<60||boss.tx>WORLD-60||boss.n>14){boss.state='chase';boss.atkT=1.4;}}
@@ -2444,14 +2454,14 @@ function updatePopo(dt){
  }
  if(boss.state==='iciclerain'){
   boss.t-=dt;
-  if(boss.t<=0){stompDamage(cx,boss.y+boss.h,210,1);playSE('iciclefall',0.6);
+  if(boss.t<=0){stompDamage(cx,boss.y+boss.h,210,1);bossSE('iciclefall',0.6);
    boss.state='chase';boss.atkT=1.6;}
   return;
  }
  if(boss.state==='poporollpre'){
   boss.vy2+=2200*dt;boss.y+=boss.vy2*dt;boss.t-=dt;
   if(boss.y>=500){boss.y=500;boss.vy2=boss.t>0.35?-900:0;}
-  if(boss.t<=0){boss.state='poporoll';boss.vx=boss.face*(enr?980:820);boss.phaseT=0;playSE('popohit',0.55);}
+  if(boss.t<=0){boss.state='poporoll';boss.vx=boss.face*(enr?980:820);boss.phaseT=0;bossSE('popohit',0.55);}
   return;
  }
  if(boss.state==='poporoll'){
@@ -2461,14 +2471,14 @@ function updatePopo(dt){
   for(const h of heroes())if(!h.dead&&rectHit(boss,h))hurtHero(h,1*bossDmgMul(),boss.face*620);
   if(boss.x<-160||boss.x>WORLD+40){boss.n--;
    if(boss.n>0){const t2=randHero();boss.face*=-1;boss.vx=boss.face*(enr?980:820);
-    boss.x=boss.face>0?0:WORLD-boss.w;boss.y=t2.y<250?160:t2.y<420?330:500;playSE('popojump',0.5);}
+    boss.x=boss.face>0?0:WORLD-boss.w;boss.y=t2.y<250?160:t2.y<420?330:500;bossSE('popojump',0.5);}
    else{boss.state='chase';boss.x=clamp(boss.x,60,WORLD-boss.w-60);boss.y=500;boss.atkT=1.6;}}
   return;
  }
  if(boss.state==='popolock'){
   boss.t-=dt;const alive=heroes().filter(h=>!h.dead);
   boss.lockXs=alive.map(h=>h.x+17);
-  if(boss.t<=0){playSE('explosion',0.65);shake=Math.max(shake,13);
+  if(boss.t<=0){bossSE('explosion',0.65);shake=Math.max(shake,13);
    for(const h of alive){addFx(['fx_blueexplosion1','fx_blueexplosion2','fx_blueexplosion3'],h.x+17,360,150,560,0.55,{});
     breakTile(h.x+17,470);breakTile(h.x+17,300);
     hurtHero(h,1.5*bossDmgMul(),0);} // 原版必中,無敵/護盾可擋
@@ -2505,32 +2515,32 @@ function tankAttack(){
  const idx=boss.atkIdx++%8; // Attack1-5 + Move + Special4(特殊1-3由血量觸發)
  if(idx===0){ // Attack1 光芒警告後12方向放射彈幕x3(升級x5,交替偏移15度)
   boss.state='tankradialwarn';boss.t=1.0;boss.n=0;boss.face=target.x>boss.x?1:-1;
-  playSE('tanklight',0.6);addFx(['fx_tanklight1','fx_tanklight2','fx_tanklight3','fx_tanklight4'],cx,cy,230,230,1.0,{});
+  bossSE('tanklight',0.6);addFx(['fx_tanklight1','fx_tanklight2','fx_tanklight3','fx_tanklight4'],cx,cy,230,230,1.0,{});
  }else if(idx===1){ // Attack2 瞄準線1.5秒後巨型貫穿炮彈,壽命結束大爆炸+反作用後退
   boss.state='tankbigaim';boss.t=boss.upgrade?1.0:1.5;
   boss.aimA=Math.atan2(target.y+26-cy,target.x+17-cx);boss.face=Math.cos(boss.aimA)>=0?1:-1;
-  playSE('aiming',0.55);addFx(['fx_target'],target.x+17,target.y-30,80,80,1.2,{});
+  bossSE('aiming',0.55);addFx(['fx_target'],target.x+17,target.y-30,80,80,1.2,{});
  }else if(idx===2){ // Attack3 高速旋轉移動+隨機加速彈幕
   boss.state='tankspin';boss.t=4.2;boss.phaseT=0;boss.tx=clamp(target.x,200,WORLD-350);boss.ty=target.y<340?330:500;
-  playSE('tankmove',0.55);
+  bossSE('tankmove',0.55);
  }else if(idx===3){ // Attack4 瞄準追蹤後雷射光束橫掃3秒(1心)
   boss.state='tanklaserwarn';boss.t=boss.upgrade?1.4:2.0;
   boss.laserA=Math.atan2(target.y+26-cy,target.x+17-cx);
-  playSE('aiming',0.55);addFx(['fx_target'],target.x+17,target.y-30,80,80,1.6,{});
+  bossSE('aiming',0.55);addFx(['fx_target'],target.x+17,target.y-30,80,80,1.6,{});
  }else if(idx===4){ // Attack5 蓄力後全場垂直爆炸牆推進(1心,擊退)
   boss.state='tankfullwarn';boss.t=1.6;boss.dir=target.x+17>=cx?1:-1;boss.face=boss.dir;
-  playSE('tankcharge',0.6);
+  bossSE('tankcharge',0.6);
  }else if(idx===5){ // Move 駕駛追蹤玩家位置
-  boss.state='tankmove';boss.t=2.4;boss.tx=target.x;playSE('tankmove',0.55);
+  boss.state='tankmove';boss.t=2.4;boss.tx=target.x;bossSE('tankmove',0.55);
  }else if(idx===6){ // Special4 雷電蓄力後螺旋擴散爆炸(原版2心+暈眩,網頁版1心+沉默2秒)
   boss.state='tankcirclewarn';boss.t=1.6;
   boss.tx=clamp(target.x+17+(Math.random()-0.5)*300,160,WORLD-160);boss.ty=clamp(target.y+26+(Math.random()-0.5)*160,140,620);
   boss.aimA=Math.atan2(boss.ty-cy,boss.tx-cx);boss.face=Math.cos(boss.aimA)>=0?1:-1;
-  playSE('tankthunder',0.6);addFx(['fx_tankbolt1','fx_tankbolt2','fx_tankbolt3','fx_tankbolt4'],cx,cy,230,230,1.6,{});
+  bossSE('tankthunder',0.6);addFx(['fx_tankbolt1','fx_tankbolt2','fx_tankbolt3','fx_tankbolt4'],cx,cy,230,230,1.6,{});
   addFx(['fx_target'],boss.tx,boss.ty-40,90,90,1.6,{});
  }else{ // 追加放射(殘血節奏):光芒後扇形連射
   boss.state='tankradialwarn';boss.t=0.8;boss.face=target.x>boss.x?1:-1;boss.n=99;
-  playSE('tanklight',0.6);addFx(['fx_tanklight1','fx_tanklight2','fx_tanklight3','fx_tanklight4'],cx,cy,230,230,0.8,{});
+  bossSE('tanklight',0.6);addFx(['fx_tanklight1','fx_tanklight2','fx_tanklight3','fx_tanklight4'],cx,cy,230,230,0.8,{});
  }
 }
 function updateTank(dt){
@@ -2539,28 +2549,28 @@ function updateTank(dt){
  // Special3 升級:原版HARD+於60%觸發SUPER TANK;網頁版NORMAL亦於60%觸發一次(無敵變身)
  if(!boss.upgrade&&boss.state!=='tankupgrade'&&boss.hp<=boss.maxhp*0.6){
   boss.state='tankupgrade';boss.t=2.4;boss.invuln=true;boss.phaseT=0;
-  playSE('tankitem',0.65);addFx(['fx_tankstar'],cx,boss.y-80,130,130,2.2,{});
+  bossSE('tankitem',0.65);addFx(['fx_tankstar'],cx,boss.y-80,130,130,2.2,{});
   floats.push({x:cx,y:boss.y-40,txt:t('superTank'),t:1.8,c:'#ffe45e'});return;}
  // Special1 TIME ATTACK:20%以下開始30秒倒數(原版NORMAL 30秒)
  if(boss.upgrade&&!boss.timeAtk&&boss.hp<=boss.maxhp*0.2){
   boss.timeAtk=true;boss.timeAtkT=30;boss.state='tanktimeatk';boss.t=1.6;boss.invuln=true;
-  playSE('tankitem',0.65);addFx(['fx_battlelife1','fx_battlelife2'],cx,boss.y-80,140,140,1.8,{});
+  bossSE('tankitem',0.65);addFx(['fx_battlelife1','fx_battlelife2'],cx,boss.y-80,140,140,1.8,{});
   floats.push({x:cx,y:boss.y-40,txt:t('timeAttack'),t:1.8,c:'#ff5252'});return;}
  if(boss.timeAtk&&boss.timeAtkT>0&&boss.state!=='tanktimeup'){
   boss.timeAtkT-=dt;
   if(boss.timeAtkT<=0){boss.timeAtkT=0;boss.state='tanktimeup';boss.t=3.0;boss.invuln=true;
-   boss.aimA=Math.atan2(360-cy,WORLD/2-cx);playSE('aiming',0.6);
+   boss.aimA=Math.atan2(360-cy,WORLD/2-cx);bossSE('aiming',0.6);
    addFx(['fx_target'],WORLD/2,300,110,110,3.0,{});return;}}
  if(boss.state==='tankupgrade'){
   boss.t-=dt;boss.spinA+=dt*7;boss.phaseT-=dt;
   if(boss.phaseT<=0){boss.phaseT=0.3;addFx(['fx_tanklight1','fx_tanklight2','fx_tanklight3','fx_tanklight4'],cx,cy,200,200,0.35,{});}
-  if(boss.t<=0){boss.upgrade=true;boss.invuln=false;boss.state='chase';boss.atkT=1.2;playSE('tankitemused',0.65);shake=Math.max(shake,10);}
+  if(boss.t<=0){boss.upgrade=true;boss.invuln=false;boss.state='chase';boss.atkT=1.2;bossSE('tankitemused',0.65);shake=Math.max(shake,10);}
   return;}
  if(boss.state==='tanktimeatk'){boss.t-=dt;
   if(boss.t<=0){boss.invuln=false;boss.state='chase';boss.atkT=0.8;}return;}
  if(boss.state==='tanktimeup'){ // Special2 TIME UP:瞄準場中央3秒後全員爆炸(原版即死,網頁版2心)
   boss.t-=dt;
-  if(boss.t<=0){playSE('superbomb',0.7);shake=Math.max(shake,16);boss.invuln=false;
+  if(boss.t<=0){bossSE('superbomb',0.7);shake=Math.max(shake,16);boss.invuln=false;
    for(const h of heroes())if(!h.dead){addFx(['fx_tankbigbomb1','fx_tankbigbomb2'],h.x+17,h.y+26,260,260,0.6,{});
     if(h.invuln<=0&&h.shield<=0&&!h.hidden)hurtHero(h,2*bossDmgMul(),0);}
    boss.state='chase';boss.atkT=1.8;}
@@ -2571,7 +2581,7 @@ function updateTank(dt){
  if(boss.state==='tankradial'){
   boss.phaseT-=dt;
   if(boss.phaseT<=0&&boss.n>0){boss.phaseT=boss.upgrade?0.2:0.25;const wave=boss.n;boss.n--;
-   playSE('cannon',0.55);shake=Math.max(shake,7);
+   bossSE('cannon',0.55);shake=Math.max(shake,7);
    addFx(['fx_tankbullet2','fx_tankbullet3','fx_tankbullet4'],cx,cy,170,170,0.35,{});
    const off=boss.aimA+(wave%2?Math.PI/12:0);
    for(let i=0;i<12;i++)tankBullet(cx,cy,off+i*Math.PI/6,boss.upgrade?720:500,0.5,
@@ -2579,7 +2589,7 @@ function updateTank(dt){
    if(boss.n<=0){boss.state='chase';boss.atkT=1.5;}}
   return;}
  if(boss.state==='tankbigaim'){boss.t-=dt;
-  if(boss.t<=0){playSE('cannon',0.65);shake=Math.max(shake,11);
+  if(boss.t<=0){bossSE('cannon',0.65);shake=Math.max(shake,11);
    addFx(['fx_tankbullet2','fx_tankbullet3','fx_tankbullet4'],cx,cy,220,220,0.4,{});
    projs.push({x:cx,y:cy,vx:Math.cos(boss.aimA)*(boss.upgrade?620:340),vy:Math.sin(boss.aimA)*(boss.upgrade?620:340),
     r:54,dmg:0.5,friendly:false,kind:'tankbig',frames:['fx_tankbullet1'],pw:150,ph:150,life:boss.upgrade?1.4:2.2,hitSet:[]});
@@ -2594,7 +2604,7 @@ function updateTank(dt){
   boss.x+=clamp(boss.tx-boss.x,-240*dt,240*dt);
   boss.y+=clamp(boss.ty-boss.y,-200*dt,200*dt);
   boss.x=clamp(boss.x,20,WORLD-boss.w-20);boss.y=clamp(boss.y,110,500);
-  if(boss.phaseT<=0){boss.phaseT=0.14;playSE('tankshoot',0.35);
+  if(boss.phaseT<=0){boss.phaseT=0.14;bossSE('tankshoot',0.35);
    const nb=boss.upgrade?3:2;
    for(let i=0;i<nb;i++){const aa=Math.random()*Math.PI*2;
     tankBullet(cx+Math.cos(aa)*80,cy+Math.sin(aa)*80,aa,boss.upgrade?340:240,0.5,{accelR:260,life:2.4});}}
@@ -2608,7 +2618,7 @@ function updateTank(dt){
   boss.laserA+=clamp(diff,-turn,turn);boss.face=Math.cos(boss.laserA)>=0?1:-1;
   boss.t-=dt;
   if(boss.state==='tanklaserwarn'&&boss.t<=0){boss.state='tanklaser';boss.t=3.0;boss.phaseT=0;
-   playSE('tanklaser',0.65);shake=Math.max(shake,9);
+   bossSE('tanklaser',0.65);shake=Math.max(shake,9);
    addFx(['fx_tankthunder1','fx_tankthunder2','fx_tankthunder3'],cx,cy,200,200,0.5,{});}
   else if(boss.state==='tanklaser'){
    boss.phaseT-=dt;
@@ -2620,11 +2630,11 @@ function updateTank(dt){
  if(boss.state==='tankfullwarn'){boss.t-=dt;
   if(boss.t<=0){boss.state='tankfull';boss.bombX=cx+boss.dir*90;boss.phaseT=0;
    boss.x=clamp(boss.x-boss.dir*120,20,WORLD-boss.w-20);
-   playSE('bigbomb',0.6);shake=Math.max(shake,12);}
+   bossSE('bigbomb',0.6);shake=Math.max(shake,12);}
   return;}
  if(boss.state==='tankfull'){
   boss.phaseT-=dt;
-  if(boss.phaseT<=0){boss.phaseT=0.07;boss.bombX+=boss.dir*115;playSE('bigbomb',0.3);shake=Math.max(shake,6);
+  if(boss.phaseT<=0){boss.phaseT=0.07;boss.bombX+=boss.dir*115;bossSE('bigbomb',0.3);shake=Math.max(shake,6);
    for(const ly of[640,470,340,200]){
     addFx(['fx_explosion1','fx_explosion2','fx_explosion3','fx_explosion4'],boss.bombX,ly-30,150,150,0.4,{});
     for(const h of heroes())if(!h.dead&&Math.abs(h.x+17-boss.bombX)<72&&Math.abs(h.y+h.h-ly)<170)
@@ -2640,7 +2650,7 @@ function updateTank(dt){
   return;}
  if(boss.state==='tankcirclewarn'){boss.t-=dt;
   if(boss.t<=0){boss.state='tankcircle';boss.t=2.6;boss.phaseT=0;boss.aimA=0;boss.n=0;
-   playSE('tankthunder',0.65);shake=Math.max(shake,12);}
+   bossSE('tankthunder',0.65);shake=Math.max(shake,12);}
   return;}
  if(boss.state==='tankcircle'){
   boss.t-=dt;boss.phaseT-=dt;
@@ -2668,28 +2678,28 @@ function metaAttack(){
  boss.face=target.x+17>=cx?1:-1;
  if(idx===0){ // Attack1 跳躍飛行橫移+上下斬擊波,最後瞄準落下踐踏
   boss.state='mkjump';boss.t=2.6;boss.phaseT=0;boss.vy2=-980;boss.dir=boss.face;
-  boss.tx=target.x+17;playSE('mkjump',0.6);
+  boss.tx=target.x+17;bossSE('mkjump',0.6);
  }else if(idx===1){ // Attack2 瞄準線0.65秒後瞬身橫斬至場邊(殘影+全路徑斬擊)
   boss.state='mkdashwarn';boss.t=0.65;boss.dir=boss.face;
-  boss.tx=boss.dir>0?WORLD-220:90;playSE('aiming',0.5);
+  boss.tx=boss.dir>0?WORLD-220:90;bossSE('aiming',0.5);
  }else if(idx===2){ // Attack3 消失後在目標兩側連續瞬移斬擊x10
   boss.state='mkvanish';boss.t=0.9;boss.invuln=true;boss.hiddenBoss=true;
-  boss.tx=target.x+17;boss.ty=target.y+26;playSE('mksword2',0.6);
+  boss.tx=target.x+17;boss.ty=target.y+26;bossSE('mksword2',0.6);
   addFx(['fx_slashwhite'],cx,cy,200,110,0.4,{rot:0.7});
   addFx(['fx_target'],target.x+17,target.y-30,80,80,0.9,{});
  }else if(idx===3){ // Attack4 蓄勢後三波三向劍氣(每波先踏步揮劍)
-  boss.state='mkready';boss.t=1.0;playSE('mkready',0.6);
+  boss.state='mkready';boss.t=1.0;bossSE('mkready',0.6);
   addFx(['fx_slashwhite'],cx,cy,180,100,0.5,{rot:-0.6});
  }else if(idx===4){ // Move 飛行追蹤後瞄準落下踐踏+垂直斬擊
-  boss.state='mkfly';boss.t=2.0;boss.tx=target.x+17;playSE('mkjump',0.6);
+  boss.state='mkfly';boss.t=2.0;boss.tx=target.x+17;bossSE('mkjump',0.6);
  }else if(idx===5){ // Special1 跳至高空後下方半圓扇形劍氣(殘血二連扇)
-  boss.state='mkrise';boss.t=0.9;boss.n=0;boss.vy2=-1150;playSE('mkjump',0.6);
+  boss.state='mkrise';boss.t=0.9;boss.n=0;boss.vy2=-1150;bossSE('mkjump',0.6);
  }else if(idx===6){ // Special2 COUNTER姿態:灰字預備後紅字1.5秒,期間攻擊觸發反擊
   boss.state='mkcounterwait';boss.t=2.6;boss.counterT=-0.9;
-  playSE('mksheath',0.6);addFx(['fx_countericon'],cx,boss.y-56,90,90,2.6,{});
+  bossSE('mksheath',0.6);addFx(['fx_countericon'],cx,boss.y-56,90,90,2.6,{});
  }else{ // Special3 詛咒斬擊網:垂直/水平/斜線三波預警後結算(0.75+詛咒)
   boss.state='mkcursewarn';boss.t=1.8;boss.invuln=true;boss.n=0;boss.phaseT=0;
-  playSE('mkready2',0.65);
+  bossSE('mkready2',0.65);
  }
 }
 function updateMeta(dt){
@@ -2702,34 +2712,34 @@ function updateMeta(dt){
   boss.vy2+=1500*dt;boss.y+=boss.vy2*dt;
   if(boss.y<170){boss.y=170;boss.vy2=Math.max(boss.vy2,0);}
   if(boss.y>380){boss.y=380;boss.vy2=Math.min(boss.vy2,0);}
-  if(boss.phaseT<=0){boss.phaseT=0.32;playSE(Math.random()<0.5?'mksword1':'mksword2',0.45);
+  if(boss.phaseT<=0){boss.phaseT=0.32;bossSE(Math.random()<0.5?'mksword1':'mksword2',0.45);
    const down=boss.n%2===0;boss.n++;
    addFx(['fx_mkswing'],cx,cy+(down?190:-190),190,95,0.35,{rot:down?Math.PI/2:-Math.PI/2});
    slashDamage(cx,cy,down?Math.PI/2:-Math.PI/2,430,80,0.5);}
   if(boss.t<=0){boss.state='mkstompwarn';boss.t=0.5;
    warns.push({x:cx-110,y:120,w:220,h:520,t:0.5,hit:true});
-   playSE('aiming',0.5);}
+   bossSE('aiming',0.5);}
   return;}
  if(boss.state==='mkfly'){
   boss.t-=dt;const dx=boss.tx-cx;boss.face=dx>=0?1:-1;
   boss.x+=clamp(dx,-460*dt,460*dt);boss.y+=(270-boss.y)*Math.min(1,dt*3);
   boss.x=clamp(boss.x,40,WORLD-boss.w-40);
   if(boss.t<=0||Math.abs(dx)<60){boss.state='mkstompwarn';boss.t=0.5;
-   warns.push({x:cx-110,y:120,w:220,h:520,t:0.5,hit:true});playSE('aiming',0.5);}
+   warns.push({x:cx-110,y:120,w:220,h:520,t:0.5,hit:true});bossSE('aiming',0.5);}
   return;}
  if(boss.state==='mkstompwarn'){boss.t-=dt;
-  if(boss.t<=0){boss.state='mkstomp';boss.vy2=1500;playSE('mksword1',0.55);}
+  if(boss.t<=0){boss.state='mkstomp';boss.vy2=1500;bossSE('mksword1',0.55);}
   return;}
  if(boss.state==='mkstomp'){
   boss.y+=boss.vy2*dt;
-  if(boss.y>=500){boss.y=500;playSE('mkstomp',0.65);shake=Math.max(shake,12);
+  if(boss.y>=500){boss.y=500;bossSE('mkstomp',0.65);shake=Math.max(shake,12);
    stompDamage(cx,640,230,1);
    addFx(['fx_slashwhite'],cx,360,240,130,0.45,{rot:Math.PI/2});
    slashDamage(cx,640,-Math.PI/2,560,80,0.5);
    boss.state='chase';boss.atkT=1.5;}
   return;}
  if(boss.state==='mkdashwarn'){boss.t-=dt;
-  if(boss.t<=0){const sx=cx;playSE('mkknife',0.65);shake=Math.max(shake,9);
+  if(boss.t<=0){const sx=cx;bossSE('mkknife',0.65);shake=Math.max(shake,9);
    for(let x=Math.min(sx,boss.tx);x<=Math.max(sx,boss.tx);x+=170)
     addFx(['metaknight3'],x,cy,150,150,0.45,{flip:boss.dir>0});
    addFx(['fx_mkswingbig'],(sx+boss.tx)/2,cy,Math.abs(boss.tx-sx),110,0.4,{flip:boss.dir<0});
@@ -2746,7 +2756,7 @@ function updateMeta(dt){
   if(boss.phaseT<=0&&boss.n>0){boss.phaseT=0.16;const side=boss.n%2?1:-1;boss.n--;
    boss.x=clamp(boss.tx+side*190-boss.w/2,40,WORLD-boss.w-40);
    boss.y=clamp(boss.ty-70-(10-boss.n)*7,110,500);boss.face=side>0?-1:1;
-   playSE(boss.n%2?'mksword1':'mksword2',0.45);
+   bossSE(boss.n%2?'mksword1':'mksword2',0.45);
    addFx(['fx_mkswing'],boss.tx,boss.ty,260,130,0.3,{rot:side*0.12,flip:side>0});
    for(const h of heroes())if(!h.dead&&Math.abs(h.x+17-boss.tx)<185&&Math.abs(h.y+26-boss.ty)<95)
     hurtHero(h,0.5*bossDmgMul(),side*380);
@@ -2765,7 +2775,7 @@ function updateMeta(dt){
    const tgt=randHero();boss.face=tgt.x+17>=cx?1:-1;
    boss.x=clamp(boss.x+boss.face*70,40,WORLD-boss.w-40);
    const base=Math.atan2(tgt.y+26-cy,tgt.x+17-cx);
-   playSE('mkknife',0.55);
+   bossSE('mkknife',0.55);
    addFx(['fx_mkswingbig'],cx+boss.face*90,cy,210,105,0.35,{rot:base,flip:boss.face<0});
    slashDamage(cx,cy,base,210,80,0.5);
    for(const off of[-0.35,0,0.35])mkBeam(cx,cy,base+off,false);
@@ -2773,7 +2783,7 @@ function updateMeta(dt){
   return;}
  if(boss.state==='mkcounterwait'){
   boss.t-=dt;boss.counterT+=dt;
-  if(boss.counterT>0&&boss.counterT-dt<=0){playSE('mkready2',0.6);
+  if(boss.counterT>0&&boss.counterT-dt<=0){bossSE('mkready2',0.6);
    floats.push({x:cx,y:boss.y-40,txt:t('counterWarn'),t:1.4,c:'#ff5252'});}
   if(boss.t<=0){boss.counterT=0;boss.state='chase';boss.atkT=1.2;}
   return;}
@@ -2781,9 +2791,9 @@ function updateMeta(dt){
   boss.t-=dt;boss.phaseT-=dt;
   const tgt=boss.counterTarget;
   if(tgt&&!tgt.dead){tgt.vx=0;
-   if(boss.phaseT<=0){boss.phaseT=0.12;playSE(Math.random()<0.5?'mksword1':'mksword2',0.5);
+   if(boss.phaseT<=0){boss.phaseT=0.12;bossSE(Math.random()<0.5?'mksword1':'mksword2',0.5);
     addFx(['fx_mkswing'],tgt.x+17+(Math.random()-0.5)*130,tgt.y+26+(Math.random()-0.5)*130,220,110,0.3,{rot:Math.random()*3});}}
-  if(boss.t<=0.45&&boss.n===0){boss.n=1;playSE('mkknife',0.7);shake=Math.max(shake,14);
+  if(boss.t<=0.45&&boss.n===0){boss.n=1;bossSE('mkknife',0.7);shake=Math.max(shake,14);
    if(tgt&&!tgt.dead){tgt.invuln=0;tgt.shield=0;
     addFx(['fx_slashwhite'],tgt.x+17,tgt.y+26,300,160,0.5,{rot:0.7});
     addFx(['fx_slashwhite'],tgt.x+17,tgt.y+26,300,160,0.5,{rot:-0.7});
@@ -2796,7 +2806,7 @@ function updateMeta(dt){
  if(boss.state==='mkcursefire'){
   boss.t-=dt;boss.phaseT-=dt;
   if(boss.phaseT<=0&&boss.n<3){boss.phaseT=0.65;const wave=boss.n;boss.n++;
-   playSE('mkcurse',0.6);playSE('mkknife',0.45);shake=Math.max(shake,9);
+   bossSE('mkcurse',0.6);bossSE('mkknife',0.45);shake=Math.max(shake,9);
    addFx(['fx_mkswingcurse'],cx+boss.face*90,cy,230,115,0.4,{flip:boss.face<0});
    if(wave===0){for(let x=180;x<WORLD;x+=240){
      addFx(['fx_mkswingcurse'],x,360,110,620,0.45,{rot:Math.PI/2});
@@ -2814,10 +2824,10 @@ function updateMeta(dt){
  if(boss.state==='mkrise'){
   boss.t-=dt;boss.vy2+=1700*dt;boss.y+=boss.vy2*dt;
   if(boss.y<150){boss.y=150;boss.vy2=Math.max(boss.vy2,0);}
-  if(boss.t<=0){boss.state='mkfan';boss.t=0.55;playSE('mkready',0.55);}
+  if(boss.t<=0){boss.state='mkfan';boss.t=0.55;bossSE('mkready',0.55);}
   return;}
  if(boss.state==='mkfan'){boss.t-=dt;
-  if(boss.t<=0){playSE('mkknife',0.65);shake=Math.max(shake,9);
+  if(boss.t<=0){bossSE('mkknife',0.65);shake=Math.max(shake,9);
    addFx(['fx_mkswingbig'],cx,cy+60,260,130,0.4,{rot:Math.PI/2});
    const off=enr&&boss.n===0?0.14:0;
    for(let i=0;i<10;i++)mkBeam(cx,cy,Math.PI*(0.08+0.84*i/9)+off,false);
@@ -2863,20 +2873,20 @@ function bossAttack(){
 
 // Boss MP(原版):MaxMP 800,回復 0.25/tick(0.02s)=12.5/秒(NORMAL),正規化為 0-100% => 1.5625%/秒;一般招式不耗 MP,滿 MP 放 Ultimate 並清空
 function bossUltimate(){
- boss.mp=0;boss.ultCount++;boss.ultT=boss.kind==='bubblun'?5.0:boss.kind==='bomberman'?6.0:boss.kind==='bowser'?12:boss.kind==='charlie'?7.5:boss.kind==='popo'?40:boss.kind==='tank'?4.4:boss.kind==='metaknight'?7.2:5.2;boss.ultPhase=0;playSE('ult',0.65);
+ boss.mp=0;boss.ultCount++;boss.ultT=boss.kind==='bubblun'?5.0:boss.kind==='bomberman'?6.0:boss.kind==='bowser'?12:boss.kind==='charlie'?7.5:boss.kind==='popo'?40:boss.kind==='tank'?4.4:boss.kind==='metaknight'?7.2:5.2;boss.ultPhase=0;bossSE('ult',0.65);
  shake=Math.max(shake,14);
  floats.push({x:boss.x+boss.w/2,y:boss.y-46,txt:'ULTIMATE!',t:1.6,c:'#ffe45e'});
  if(boss.kind==='tank'){
   // Ultimate DEATH TIME:手榴彈+全員鎖定,2.2秒後引爆(原版20心即死,網頁版2心,無敵/護盾/隱藏可躲)
   boss.invuln=true;boss.state='chase';boss.hiddenBoss=false;boss.deathT=2.2;boss.ultPhase=0;
-  playSE('tankitem',0.65);
+  bossSE('tankitem',0.65);
   addFx(['fx_tankgrenade'],boss.x+boss.w/2,boss.y-70,110,110,3.2,{});
   for(const h of heroes())if(!h.dead)addFx(['fx_target'],h.x+17,h.y-30,80,80,3.0,{});
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultTank'),t:1.8,c:'#ff9d5c'});
  }else if(boss.kind==='metaknight'){
   // Ultimate 雙龍捲風:消失至場中央蓄力,雙龍捲向外擴散(原版5心,網頁版1.5心)
   boss.invuln=true;boss.state='chase';boss.hiddenBoss=false;boss.counterT=0;boss.x=WORLD/2-boss.w/2;boss.y=170;boss.tornadoD=0;boss.ultPhase=1.8;
-  playSE('mkready2',0.65);playSE('tankcharge',0.45);
+  bossSE('mkready2',0.65);bossSE('tankcharge',0.45);
   addFx(['fx_slashwhite'],boss.x+boss.w/2,boss.y+70,220,120,0.5,{rot:0.7});
   addFx(['fx_slashwhite'],boss.x+boss.w/2,boss.y+70,220,120,0.5,{rot:-0.7});
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultMeta'),t:1.8,c:'#ff9d5c'});
@@ -2893,7 +2903,7 @@ function bossUltimate(){
   for(let i=0;i<11;i++)clouds.push({x:200+Math.random()*(WORLD-560),y:560-i*40,w:190,h:26,vx:(i%2?-1:1)*(45+Math.random()*45)});
   clouds.push({x:clamp(boss.flagX-170,40,WORLD-380),y:150,w:340,h:26,vx:0,top:true});brokenTiles=[];
   for(const h of heroes()){h.x=200+Math.random()*(WORLD-440);h.y=560;h.vx=0;h.vy=0;h.invuln=Math.max(h.invuln,1.5);}
-  playSE('bonus',0.6);
+  bossSE('bonus',0.6);
   floats.push({x:WORLD/2,y:200,txt:t('climbTime'),t:2,c:'#7ee7ff'});
   floats.push({x:boss.x+boss.w/2,y:boss.y-18,txt:t('ultPopo'),t:1.8,c:'#ff9d5c'});
  }else if(boss.kind==='bowser'){
@@ -2912,14 +2922,14 @@ function updateBossUlt(dt){
  if(boss.kind==='tank'){
   if(boss.timeAtk&&boss.timeAtkT>0)boss.timeAtkT=Math.max(0.01,boss.timeAtkT-dt); // TIME ATTACK倒數大招期間照走(歸零延至大招結束觸發)
   boss.deathT-=dt;
-  if(boss.deathT<=0&&boss.ultPhase===0){boss.ultPhase=1;playSE('superbomb',0.7);shake=Math.max(shake,16);
+  if(boss.deathT<=0&&boss.ultPhase===0){boss.ultPhase=1;bossSE('superbomb',0.7);shake=Math.max(shake,16);
    for(const h of alive){addFx(['fx_tankbigbomb1','fx_tankbigbomb2'],h.x+17,h.y+26,240,240,0.6,{});
     if(h.invuln<=0&&h.shield<=0&&!h.hidden)hurtHero(h,2*bossDmgMul(),0);}}
   if(boss.ultT<=0){boss.invuln=false;boss.deathT=0;boss.y=500;}
  }else if(boss.kind==='metaknight'){
   if(boss.ultPhase>0){boss.ultPhase-=dt;boss.y=170+Math.sin(time*10)*8;
    if(Math.random()<dt*24)addFx(['fx_slashwhite'],boss.x+boss.w/2+(Math.random()-0.5)*220,boss.y+70+(Math.random()-0.5)*160,150,80,0.3,{rot:Math.random()*3});
-   if(boss.ultPhase<=0){boss.y=500;playSE('mkstomp',0.65);playSE('bigbomb',0.5);shake=Math.max(shake,14);
+   if(boss.ultPhase<=0){boss.y=500;bossSE('mkstomp',0.65);bossSE('bigbomb',0.5);shake=Math.max(shake,14);
     stompDamage(boss.x+boss.w/2,640,240,1);}}
   else{boss.tornadoD+=270*dt;
    for(const sgn of[-1,1]){const tx2=WORLD/2+sgn*boss.tornadoD;
@@ -2945,7 +2955,7 @@ function updateBossUlt(dt){
  }else if(boss.kind==='bowser'){
   // Ultimate:斷橋熔岩(原版斧頭斷橋+浮台+火球雨28輪;原型:地面熔岩+火球雨12秒,站平台躲)
   boss.ultPhase-=dt;
-  if(boss.ultPhase<=0){boss.ultPhase=0.55;playSE('bowserfire',0.45);
+  if(boss.ultPhase<=0){boss.ultPhase=0.55;bossSE('bowserfire',0.45);
    for(let i=0;i<3;i++){const gx=120+Math.random()*(WORLD-240);
     bowserFire(gx,650,(Math.random()-0.5)*180,-(820+Math.random()*260),0.5,false);}}
   for(const h of alive)if(h.y+h.h>=636)hurtHero(h,0.5*bossDmgMul(),0);
@@ -3013,13 +3023,13 @@ function updateBoss(dt){
   boss.face=dx>0?1:-1;
   if(boss.state==='dive'){
    if(boss.t<=0){boss.submerged=false;boss.x=boss.diveX||boss.x;boss.y=470;boss.state='chase';
-    shake=Math.max(shake,12);playSE('explosion',0.6);
+    shake=Math.max(shake,12);bossSE('explosion',0.6);
     for(const h of heroes())if(!h.dead&&Math.abs(h.x+17-(boss.x+boss.w/2))<280&&h.y+h.h>560)hurtHero(h,1*bossDmgMul(),Math.sign(h.x-boss.x)*560);
     for(let i=0;i<6;i++){const a=(60+Math.random()*60)*Math.PI/180,sp=620+Math.random()*260;
      bowserFire(boss.x+boss.w/2,620,Math.cos(a)*sp*(Math.random()<0.5?-1:1),-Math.sin(a)*sp,0.5,false);}}
   }else if(boss.state==='charge'){
    if(boss.t<=0){boss.chargeT-=dt;
-    if(boss.chargeT<=0&&boss.chargeN>0){boss.chargeN--;boss.chargeT=0.6;playSE('bowserfire',0.65);
+    if(boss.chargeT<=0&&boss.chargeN>0){boss.chargeN--;boss.chargeT=0.6;bossSE('bowserfire',0.65);
      bowserFire(boss.x+boss.w/2+boss.face*100,boss.y+70,boss.face*560,0,1,true);}
     if(boss.chargeN<=0)boss.state='chase';}
   }else if(boss.state==='claw'){
@@ -3030,10 +3040,10 @@ function updateBoss(dt){
    if(boss.y<170){boss.y=170;boss.vy2=Math.max(boss.vy2,0);}
    boss.radialT-=dt;
    if(boss.radialT<=0&&boss.radialN>0){boss.radialN--;boss.radialT=0.65;
-    if(Math.random()<0.5){playSE('bowserbreath',0.55);
+    if(Math.random()<0.5){bossSE('bowserbreath',0.55);
      for(let i=0;i<16;i++){const a=i/16*Math.PI*2+Math.random()*0.2;
       bowserFire(boss.x+boss.w/2,boss.y+boss.h/2,Math.cos(a)*430,Math.sin(a)*430,0.5,false);}}
-    else{playSE('bowserhammer',0.55);
+    else{bossSE('bowserhammer',0.55);
      for(let i=0;i<12;i++){const a=i/12*Math.PI*2;
       projs.push({x:boss.x+boss.w/2,y:boss.y+boss.h/2,vx:Math.cos(a)*480,vy:Math.sin(a)*480,r:22,dmg:0.5,
        friendly:false,kind:'bowserhammer',img:'fx_bowserhammer',spin:9,life:4,grav:520,pw:56,ph:56});}}}
@@ -3042,7 +3052,7 @@ function updateBoss(dt){
   }else if(boss.state==='shell'){
    boss.shellT-=dt;boss.vy2+=2200*dt;
    boss.x+=boss.vx*dt;boss.y+=boss.vy2*dt;
-   if(boss.x<30||boss.x>WORLD-boss.w-30){boss.vx*=-1;boss.x=clamp(boss.x,30,WORLD-boss.w-30);playSE('explosion',0.4);}
+   if(boss.x<30||boss.x>WORLD-boss.w-30){boss.vx*=-1;boss.x=clamp(boss.x,30,WORLD-boss.w-30);bossSE('explosion',0.4);}
    if(boss.y>470){boss.y=470;boss.vy2=-820;}
    if(boss.y<90){boss.y=90;boss.vy2=Math.abs(boss.vy2);}
    for(const h of heroes())if(rectHit(boss,h))hurtHero(h,0.5*bossDmgMul(),Math.sign(boss.vx)*560);
@@ -3052,7 +3062,7 @@ function updateBoss(dt){
    if(boss.pillarT<=0&&boss.pillarN>0){boss.pillarT=0.25;const idx=11-boss.pillarN;boss.pillarN--;
     const gx=boss.pillarDir>0?140+idx*170:WORLD-140-idx*170;
     warns.push({x:gx-55,y:120,w:110,h:520,t:0.55,hit:false});
-    bowserFire(gx,650,0,-980,0.5,true);playSE('bowserfire',0.45);}
+    bowserFire(gx,650,0,-980,0.5,true);bossSE('bowserfire',0.45);}
    if(boss.pillarN<=0)boss.state='chase';
   }else{
    if(Math.abs(dx)>300)boss.x+=Math.sign(dx)*120*dt;
@@ -3065,7 +3075,7 @@ function updateBoss(dt){
  }
  if(boss.kind==='bomberman'){
   const target=bossTarget();
-  if(!boss.powerUp&&boss.hp<boss.maxhp*0.5){boss.powerUp=true;playSE('ult',0.55);
+  if(!boss.powerUp&&boss.hp<boss.maxhp*0.5){boss.powerUp=true;bossSE('ult',0.55);
    floats.push({x:boss.x+75,y:boss.y-24,txt:t('powerUp'),t:1.4,c:'#ffe45e'});
    addFx(['fx_powerup'],boss.x+75,boss.y-30,90,90,1.2,{});}
   const dx=(target.x+target.w/2)-(boss.x+boss.w/2);
@@ -3224,7 +3234,7 @@ function update(dt){
     boss.debuffT=Math.max(boss.debuffT||0,heroes().filter(x=>x.kind==='luigi'&&!x.dead).length>=2?2:5);
     h.vx=-h.face*420;playSE('bossHit',0.5);}}
   if(h.kind==='pit'){
-   if(h.pitDashT>0){const held=h.control==='ai'||(h.input&&h.input.s);
+   if(h.pitDashT>0){const held=h.control==='ai'||(h.input&&h.input.s)||h.pitDashT>0.26; // 最短衝0.18秒:點按太快或客端S已放開時不被取消(冷卻照常)
     if(held){h.pitDashT-=dt;h.vx=Math.cos(h.pitDashA)*2100;h.vy=Math.sin(h.pitDashA)*2100;h.hookT=0.08;
      if(Math.random()<dt*36)addFx(['fx_pit_shoot'],h.x+17,h.y+24,80,80,0.25,{rot:h.pitDashA});}
     else h.pitDashT=0;}
@@ -3327,7 +3337,7 @@ function update(dt){
    const a=Math.atan2(p.src.y+20-p.y,p.src.x+17-p.x);
    p.vx=Math.cos(a)*820;p.vy=Math.sin(a)*820;
    if(Math.hypot(p.src.x+17-p.x,p.src.y+20-p.y)<58){p.src.ballOut=false;p.src.cd.a=0;p.life=0;}}
-  if(p.kind==='tankbig'&&p.life<=0&&!p.boomed){p.boomed=true;playSE('bigbomb',0.65);shake=Math.max(shake,13);
+  if(p.kind==='tankbig'&&p.life<=0&&!p.boomed){p.boomed=true;bossSE('bigbomb',0.65);shake=Math.max(shake,13);
    addFx(['fx_tankbigbomb1','fx_tankbigbomb2'],p.x,p.y,420,420,0.6,{});
    for(let i=0;i<12;i++){const aa=i/12*Math.PI*2;addFx(['fx_tankbigbomb1','fx_tankbigbomb2'],p.x+Math.cos(aa)*190,p.y+Math.sin(aa)*190,190,190,0.5,{});}
    for(const h of heroes())if(!h.dead&&Math.hypot(h.x+17-p.x,h.y+26-p.y)<360)hurtHero(h,1*bossDmgMul(),Math.sign(h.x+17-p.x||1)*460);}
@@ -3341,7 +3351,7 @@ function update(dt){
    if(Math.random()<dt*10)addFx(['fx_monkey'],p.x,p.y,90,90,0.3,{});}
   p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;
   if(p.kind==='circusball'){ // 鋸齒彈跳:落地反彈+水平加速
-   if(p.y>612){p.y=612;p.vy=-Math.abs(p.vy)*0.82;p.vx*=1.12;playSE('circusball',0.25);}
+   if(p.y>612){p.y=612;p.vy=-Math.abs(p.vy)*0.82;p.vx*=1.12;bossSE('circusball',0.25);}
    if(p.x<36||p.x>WORLD-36)p.vx*=-1;}
   if(p.kind==='firecircle'){p.vx=p.dir*330;
    for(const h of heroes()){if(h.dead)continue;const dy=(h.y+26)-p.y;
@@ -3352,13 +3362,13 @@ function update(dt){
    const hit=p.target;p.hitSet.push(hit);hit.silenceT=10; // 沉默10秒
    floats.push({x:hit.x+17,y:hit.y-30,txt:t('silence'),t:1.4,c:'#c792ff'});
    addFx(['fx_blueexplosion1','fx_blueexplosion2','fx_blueexplosion3','fx_blueexplosion4'],p.x,p.y,170,170,0.5,{});
-   playSE('monkey',0.55);hurtHero(hit,p.dmg*bossDmgMul(),0);
+   bossSE('monkey',0.55);hurtHero(hit,p.dmg*bossDmgMul(),0);
    const next=heroes().filter(h=>!h.dead&&!p.hitSet.includes(h)&&Math.hypot(h.x-p.x,h.y-p.y)<560)
     .sort((a2,b2)=>Math.hypot(a2.x-p.x,a2.y-p.y)-Math.hypot(b2.x-p.x,b2.y-p.y))[0];
    if(next)p.target=next;else p.life=0;
    continue;}
   if(p.kind==='spinseal'&&p.y<=p.burstY){ // 海豹上升到Boss高度放射爆裂8顆
-   p.life=0;playSE('popohit',0.6);shake=Math.max(shake,9);
+   p.life=0;bossSE('popohit',0.6);shake=Math.max(shake,9);
    addFx(['fx_blueexplosion1','fx_blueexplosion2','fx_blueexplosion3'],p.x,p.y,200,200,0.5,{});
    const off=Math.random()*Math.PI/4;
    for(let i=0;i<8;i++){const a=off+i*Math.PI/4;
@@ -3439,7 +3449,7 @@ function update(dt){
  for(const sl of slashes)sl.t+=dt;
  slashes=slashes.filter(sl=>sl.t<sl.life);
  for(const b of bombs){b.t-=dt;if(b.t<=0){
-  if(b.bossBomb){shake=Math.max(shake,10);playSE('explosion',0.6);
+  if(b.bossBomb){shake=Math.max(shake,10);bossSE('explosion',0.6);
    addFx(['fx_bombcenter1','fx_bombcenter2','fx_bombcenter3','fx_bombcenter4'],b.x+16,b.y+20,180,180,0.5,{});
    addFx(['fx_bombline1','fx_bombline2','fx_bombline3','fx_bombline4'],b.x+16,b.y+20,b.cross*2,90,0.5,{});
    addFx(['fx_bombline1','fx_bombline2','fx_bombline3','fx_bombline4'],b.x+16,b.y+20,90,b.cross*2,0.5,{});
@@ -4185,5 +4195,5 @@ requestAnimationFrame(loop);
 window.__game={startGame,update,loop,get loopErr(){return loopErr},slash,hookDash,placeBomb,shield,damageBoss,hurtHero,basicAttack,useSkill,gotoSelect,CHARS,draw,
  setSel(i){selIndex=i},get selIndex(){return selIndex},
  get state(){return state},get player(){return player},get boss(){return boss},
- setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,photonDiagDetail,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes},get brokenTiles(){return brokenTiles},get clouds(){return clouds},charlieAttack,popoAttack,tankAttack,metaAttack,confirmVictory,get victoryChoice(){return victoryChoice},setVictoryChoice(v){victoryChoice=v},get totalTime(){return totalTime},get clearTotal(){return clearTotal},get coins(){return coins},heldKeys,get round(){return round},setRound(v){round=v}};
+ setLang,get lang(){return lang},t,charLoc,get allies(){return allies},get projs(){return projs},get slashes(){return slashes},get fxs(){return fxs},get beams(){return beams},get parts(){return parts},get floats(){return floats},get stage(){return stage},get pipes(){return pipes},get pickups(){return pickups},get bombs(){return bombs},bossUltimate,playSE,bossSE,get sfxQueue(){return sfxQueue},playBGM,toggleMute,get muted(){return muted},keys,net,serializeSnapshot,applySnapshot,buildRoster,hostStart,guestTick,predictOwn,snapSample,queueSnapshot,flushPendingSnap,slimSnapshot,startHostPeer,startGuestPeer,peerFallback,pushSnapshot,sendInput,startPhoton,photonSend,photonJoined,photonDiagSuffix,photonDiagDetail,transportSuffix,predictSkillFx,setTransportMode,get slotHeroes(){return slotHeroes},get portals(){return portals},get seals(){return seals},get crevasses(){return crevasses},get healFishes(){return healFishes},get brokenTiles(){return brokenTiles},get clouds(){return clouds},charlieAttack,popoAttack,tankAttack,metaAttack,confirmVictory,get victoryChoice(){return victoryChoice},setVictoryChoice(v){victoryChoice=v},get totalTime(){return totalTime},get clearTotal(){return clearTotal},get coins(){return coins},heldKeys,get round(){return round},setRound(v){round=v}};
 </script></body></html>
